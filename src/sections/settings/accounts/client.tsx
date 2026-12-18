@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { usePlaidLink, type PlaidLinkOnSuccessMetadata } from "react-plaid-link";
 import { toast } from "sonner";
 import { ConnectDialog } from "src/sections/settings/accounts/connect-dialog";
+import { DisableInstitutionDialog } from "src/sections/settings/accounts/disable-institution-dialog";
 import { DisconnectInstitutionDialog } from "src/sections/settings/accounts/disconnect-institution-dialog";
 import { DuplicateInstitutionDialog } from "src/sections/settings/accounts/duplicate-institution-dialog";
 import { InactiveInstitutionDialog } from "src/sections/settings/accounts/inactive-institution-dialog";
@@ -25,6 +26,7 @@ import { Spinner } from "src/components/ui/spinner";
 import {
   createPlaidLinkToken,
   createPlaidUpdateLinkToken,
+  disablePlaidItem,
   exchangePlaidPublicToken,
   removePlaidItem,
   syncPlaidAccounts,
@@ -62,6 +64,7 @@ export function SettingsAccountsClient({ connections, subscription }: Props) {
   const [token, setToken] = useState<string | null>(null);
   const [redirectUri, setRedirectUri] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
+  const [disableConnection, setDisableConnection] = useState<PlaidConnection | null>(null);
   const [disconnectConnection, setDisconnectConnection] = useState<PlaidConnection | null>(null);
   const [inactiveConnection, setInactiveConnection] = useState<PlaidConnection | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
@@ -225,6 +228,13 @@ export function SettingsAccountsClient({ connections, subscription }: Props) {
     }
   }, []);
 
+  const onDisable = useCallback(async () => {
+    if (!disableConnection) return;
+    await disablePlaidItem(disableConnection.id);
+    toast.success("Institution disabled");
+    router.refresh();
+  }, [disableConnection, router]);
+
   const onDisconnect = useCallback(async () => {
     if (!disconnectConnection) return;
     await removePlaidItem(disconnectConnection.id);
@@ -323,6 +333,7 @@ export function SettingsAccountsClient({ connections, subscription }: Props) {
                     connection={connection}
                     canManage={subscription.active && connection.status !== "inactive"}
                     onManage={() => onManage(connection.id)}
+                    onDisable={() => setDisableConnection(connection)}
                     onDisconnect={() => setDisconnectConnection(connection)}
                     onInactive={() => setInactiveConnection(connection)}
                   />
@@ -360,6 +371,12 @@ export function SettingsAccountsClient({ connections, subscription }: Props) {
         onConfirm={onConfirmRevive}
       />
 
+      <DisableInstitutionDialog
+        connection={disableConnection}
+        onClose={() => setDisableConnection(null)}
+        onDisable={onDisable}
+      />
+
       <DisconnectInstitutionDialog
         connection={disconnectConnection}
         onClose={() => setDisconnectConnection(null)}
@@ -381,12 +398,14 @@ function ConnectionGroup({
   connection,
   canManage,
   onManage,
+  onDisable,
   onDisconnect,
   onInactive,
 }: {
   connection: PlaidConnection;
   canManage: boolean;
   onManage: () => void;
+  onDisable: () => void;
   onDisconnect: () => void;
   onInactive: () => void;
 }) {
@@ -404,7 +423,7 @@ function ConnectionGroup({
               onClick={onInactive}
               className="mt-1 inline-flex items-center gap-1 text-[11px] leading-none text-muted-foreground hover:text-foreground"
             >
-              Inactive
+              Disabled
               <Info className="size-3" />
             </button>
           ) : (
@@ -420,6 +439,9 @@ function ConnectionGroup({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-40">
             {canManage && <DropdownMenuItem onSelect={() => onManage()}>Manage</DropdownMenuItem>}
+            {connection.status !== "inactive" && (
+              <DropdownMenuItem onSelect={() => onDisable()}>Disable</DropdownMenuItem>
+            )}
             <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => onDisconnect()}>
               Disconnect
             </DropdownMenuItem>

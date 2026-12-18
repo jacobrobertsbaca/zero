@@ -54,13 +54,13 @@ export function ReviveInstitutionDialog({
 
         <DialogBody>
           <DialogDescription>
-            You previously connected {institutionName}. Choose which inactive connection to restore so accounts and
+            You previously connected {institutionName}. Choose which disabled connection to restore so accounts and
             synced history stay linked.
           </DialogDescription>
 
           <div className="space-y-2">
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Inactive connections
+              Disabled connections
             </p>
             <ul className="space-y-2">
               {connections.map((connection) => {

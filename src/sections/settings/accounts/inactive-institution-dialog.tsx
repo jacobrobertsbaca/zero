@@ -23,7 +23,7 @@ export function InactiveInstitutionDialog({ open, institutionName, onOpenChange 
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Info className="size-4 text-muted-foreground" />
-            {institutionName} is inactive
+            {institutionName} is disabled
           </DialogTitle>
         </DialogHeader>
 
@@ -31,8 +31,8 @@ export function InactiveInstitutionDialog({ open, institutionName, onOpenChange 
           <DialogDescription asChild>
             <div className="space-y-3 text-xs leading-relaxed text-muted-foreground">
               <p>
-                Syncing for this institution was paused when your Plus subscription ended, but your account history has
-                been kept so that you can reconnect with a valid subscription.
+                Syncing for this institution is paused, but your account history has been kept so that you can reconnect
+                with a valid subscription.
               </p>
               <p>
                 To resume syncing, ensure you have a valid subscription and use{" "}

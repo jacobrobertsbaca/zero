@@ -31,6 +31,7 @@ import {
 import {
   createLinkToken as createLinkTokenRecord,
   createUpdateLinkToken as createUpdateLinkTokenRecord,
+  disablePlaidItem as disablePlaidItemRecord,
   exchangePublicToken as exchangePublicTokenRecord,
   getPlaidConnections as getPlaidConnectionsRecord,
   removePlaidItem as removePlaidItemRecord,
@@ -193,6 +194,12 @@ export async function syncPlaidAccounts(input: z.infer<typeof SyncPlaidAccountsS
   const result = await syncPlaidItemAccountsRecord(owner, parsed.connectionId);
   revalidatePath("/settings");
   return result;
+}
+
+export async function disablePlaidItem(connectionId: string): Promise<void> {
+  const owner = await userId();
+  await disablePlaidItemRecord(owner, connectionId);
+  revalidatePath("/settings");
 }
 
 export async function removePlaidItem(connectionId: string): Promise<void> {

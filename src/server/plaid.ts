@@ -237,6 +237,24 @@ const activeConnectionCount = async (owner: string): Promise<number> => {
   return count ?? 0;
 };
 
+/** Soft-revoke a live Plaid Item. Keeps the row, accounts, and synced history for reconnect. */
+const revokeItem = async (owner: string, item: { id: string; access_token: string | null }): Promise<void> => {
+  if (item.access_token && isPlaidConfigured()) {
+    try {
+      await plaid().itemRemove({ access_token: item.access_token });
+    } catch (err) {
+      console.error("Plaid itemRemove failed during revoke:", err);
+    }
+  }
+
+  const { error } = await supabase
+    .from("plaid_items")
+    .update({ access_token: null, status: "inactive", updated_at: new Date().toISOString() })
+    .eq("id", item.id)
+    .eq("owner", owner);
+  if (error) throw new HttpError(error.code, error.message);
+};
+
 /** Soft-revoke all live Plaid Items for an owner (e.g. subscription ended). Keeps rows for reconnect dedupe. */
 export const revokeAllItems = async (owner: string): Promise<void> => {
   if (!isPlaidConfigured()) return;
@@ -249,23 +267,26 @@ export const revokeAllItems = async (owner: string): Promise<void> => {
   if (error) throw new HttpError(error.code, error.message);
   if (!items?.length) return;
 
-  const now = new Date().toISOString();
-  for (const item of items) {
-    if (item.access_token) {
-      try {
-        await plaid().itemRemove({ access_token: item.access_token });
-      } catch (err) {
-        console.error("Plaid itemRemove failed during revoke:", err);
-      }
-    }
-    const { error: updateError } = await supabase
-      .from("plaid_items")
-      .update({ access_token: null, status: "inactive", updated_at: now })
-      .eq("id", item.id)
-      .eq("owner", owner);
-    if (updateError) throw new HttpError(updateError.code, updateError.message);
-  }
+  for (const item of items) await revokeItem(owner, item);
 
+  revalidateTag(tags.plaid(owner), { expire: 0 });
+};
+
+/** Pause syncing for one institution without removing it. */
+export const disablePlaidItem = async (owner: string, connectionId: string): Promise<void> => {
+  const id = z.string().uuid().parse(connectionId);
+
+  const { data: item, error } = await supabase
+    .from("plaid_items")
+    .select("id, access_token, status")
+    .eq("owner", owner)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new HttpError(error.code, error.message);
+  if (!item) throw new HttpError("not_found", "Connection not found.");
+  if (item.status === "inactive") return;
+
+  await revokeItem(owner, item);
   revalidateTag(tags.plaid(owner), { expire: 0 });
 };
 
