@@ -306,46 +306,6 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
     [mutate, invalidateQueries, budgets, data]
   );
 
-  /**
-   * Optimistically merges the unconfirmed transaction {@link synced} into the manual transaction {@link manual}, which
-   * it duplicates. The manual transaction keeps its own fields and takes over the sync data, replacing {@link synced}.
-   */
-  const mergeTransaction = useCallback(
-    async (synced: Transaction, manual: Transaction) => {
-      const sync = synced.sync!;
-      const inferred = isIncome(manual, budgets) ? moneyFactor(sync.details.amount, -1) : sync.details.amount;
-      const merged = produce(manual, (draft) => {
-        draft.sync = castDraft({
-          ...sync,
-          status: SyncStatus.Confirmed,
-          details: {
-            ...sync.details,
-            /* Future syncs keep the manual transaction's name, and its amount if it differs from the synced one */
-            overrides: { name: true, ...(inferred.amount !== manual.amount.amount && { amount: true }) },
-          },
-        });
-      });
-
-      await mutate(
-        putTransaction(merged).then(() => undefined),
-        {
-          optimisticData: (_, displayed) =>
-            produce(displayed!, (draft) => {
-              for (const page of draft) {
-                page.transactions = page.transactions.filter((trx) => trx.id !== synced.id);
-                const into = page.transactions.find((trx) => trx.id === merged.id);
-                if (into) into.sync = castDraft(merged.sync);
-              }
-            }),
-          populateCache: false,
-          revalidate: true,
-        }
-      );
-      await invalidateQueries(merged.budget ?? undefined);
-    },
-    [mutate, invalidateQueries, budgets]
-  );
-
   /** Optimistically stars a transaction and persists via server action. */
   const starTransaction = useCallback(
     async (transaction: Transaction, starred: boolean) => {
@@ -401,9 +361,6 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
 
     /** Optimistically links or unlinks a transaction */
     linkTransaction,
-
-    /** Optimistically merges an unconfirmed transaction into a manual one it duplicates */
-    mergeTransaction,
 
     /** Apply a deleted transaction to the cache */
     applyDelete,

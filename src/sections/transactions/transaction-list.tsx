@@ -7,16 +7,6 @@ import { SyncStatus, Transaction } from "src/types/transaction/types";
 
 import { ArrowUp, ArrowDown } from "lucide-react";
 import { cn } from "src/utils";
-import { Button } from "src/components/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "src/components/ui/dialog";
 
 declare module "@tanstack/react-table" {
   interface ColumnMeta<TData extends RowData, TValue> {
@@ -31,22 +21,14 @@ export type TransactionListProps = {
   setSidebarTrx: (trx: Transaction) => void;
   /** Called when a transaction is dragged under another to link it, or out from its parent to unlink it. */
   onLink: (trx: Transaction, parentId: string | null) => void;
-  /** Called when an unconfirmed transaction is merged into a manual transaction it duplicates. */
-  onMerge: (synced: Transaction, manual: Transaction) => void;
 };
 
-/** A drop target: the parent to link {@link id} under, and the manual transaction it could be merged into instead */
-type Link = { id: string; parent: string | null; merge: string | null };
-
-/** An unconfirmed transaction dropped on a manual one, pending the choice between grouping and merging */
-type Choice = { trx: Transaction; parent: string | null; merge: Transaction; action?: "merge" | "group" };
+type Link = { id: string; parent: string | null };
 
 type Drag = {
   trx: Transaction;
   /** The parent the dragged transaction would be linked to if dropped now */
   parent: string | null;
-  /** The manual transaction the dragged (unconfirmed) transaction could be merged into if dropped now */
-  merge: string | null;
   startY: number;
   active: boolean;
   /** Ghost row positioning: latest pointer position, and the row's offset from the pointer and size at drag start */
@@ -76,33 +58,14 @@ const arrange = (rows: Row<Transaction>[]): Row<Transaction>[] => {
   ]);
 };
 
-type ChoiceOptionProps = { title: string; detail: string; selected: boolean; onClick: () => void };
-
-const ChoiceOption = ({ title, detail, selected, onClick }: ChoiceOptionProps) => (
-  <button
-    type="button"
-    role="radio"
-    aria-checked={selected}
-    onClick={onClick}
-    className={cn(
-      "w-full rounded-md border p-3 text-left hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none",
-      selected && "border-primary bg-primary/5 hover:bg-primary/5 focus-visible:bg-primary/5"
-    )}
-  >
-    <div className="text-sm font-medium">{title}</div>
-    <div className="mt-0.5 text-xs text-muted-foreground">{detail}</div>
-  </button>
-);
-
 const translateY = (el: HTMLElement) => {
   const transform = getComputedStyle(el).transform;
   return transform === "none" ? 0 : new DOMMatrix(transform).m42;
 };
 
-export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, onMerge }: TransactionListProps) => {
+export const TransactionList = ({ table, budgets, setSidebarTrx, onLink }: TransactionListProps) => {
   const { rows } = table.getRowModel();
   const [preview, setPreview] = useState<Link>();
-  const [choice, setChoice] = useState<Choice>();
   const [dragging, setDragging] = useState<string>();
   const drag = useRef<Drag>(undefined);
   const suppressClick = useRef(false);
@@ -120,8 +83,7 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, onMerge
   const dragged = preview && rows.find((row) => row.original.id === preview.id)?.original;
   const withPreview = (row: Row<Transaction>): Row<Transaction> => {
     if (!preview || !dragged) return row;
-    const parent = preview.merge ? dragged.parent : preview.parent; // No preview until grouping is chosen
-    const linkedAmount = linkedAmountAfter(row.original, dragged, dragged.parent, parent, budgets);
+    const linkedAmount = linkedAmountAfter(row.original, dragged, dragged.parent, preview.parent, budgets);
     return linkedAmount === row.original.linkedAmount ? row : { ...row, original: { ...row.original, linkedAmount } };
   };
 
@@ -172,21 +134,22 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, onMerge
   const ghost = dragging && rows.find((row) => row.original.id === dragging);
   const target = preview && dragged && preview.parent !== dragged.parent ? preview.parent : undefined;
   const targetName = target && rows.find((row) => row.original.id === target)?.original.name;
-  const chip = preview?.merge ? (
-    "Group or merge…"
-  ) : target === undefined ? undefined : target === null ? (
-    "Ungroup transaction"
-  ) : targetName ? (
-    <>
-      Group under <span className="font-bold">{targetName}</span>
-    </>
-  ) : (
-    "Group transaction"
-  );
+  const chip =
+    target === undefined ? undefined : target === null ? (
+      "Ungroup transaction"
+    ) : targetName ? (
+      <>
+        Group under <span className="font-bold">{targetName}</span>
+      </>
+    ) : (
+      "Group transaction"
+    );
 
-  /** Returns the parent the dragged transaction would be linked to if dropped on {@link hit}. */
-  const hitTest = (d: Drag, hit: Transaction | undefined): string | null => {
+  /** Returns the parent the dragged transaction would be linked to if dropped at ({@link x}, {@link y}). */
+  const hitTest = (d: Drag, x: number, y: number): string | null => {
     const rows = latest.current;
+    const tr = document.elementFromPoint(x, y)?.closest("tr");
+    const hit = rows.find((row) => rowEls.current.get(row.original.id) === tr)?.original;
     if (!hit) return null;
     if (hit.id === d.trx.id || d.trx.linkedAmount) return d.trx.parent;
     const parent = rows.find((row) => row.original.id === (hit.parent ?? hit.id))?.original;
@@ -195,15 +158,10 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, onMerge
   };
 
   const updateParent = (d: Drag) => {
-    const tr = document.elementFromPoint(d.clientX, d.clientY)?.closest("tr");
-    const hit = latest.current.find((row) => rowEls.current.get(row.original.id) === tr)?.original;
-    const parent = hitTest(d, hit);
-    /* An unconfirmed transaction dropped on a manual one may be a duplicate of it */
-    const merge = d.trx.sync?.status === SyncStatus.Pending && hit && hit.id !== d.trx.id && !hit.sync ? hit.id : null;
-    if (parent === d.parent && merge === d.merge) return;
+    const parent = hitTest(d, d.clientX, d.clientY);
+    if (parent === d.parent) return;
     d.parent = parent;
-    d.merge = merge;
-    setPreview({ id: d.trx.id, parent, merge });
+    setPreview({ id: d.trx.id, parent });
   };
 
   /** Scrolls the page while the pointer is near the top or bottom of the viewport, faster the closer it is */
@@ -229,7 +187,7 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, onMerge
       d.active = true;
       window.getSelection()?.removeAllRanges();
       setDragging(d.trx.id);
-      setPreview({ id: d.trx.id, parent: d.parent, merge: d.merge });
+      setPreview({ id: d.trx.id, parent: d.parent });
     }
     updateParent(d);
   };
@@ -246,8 +204,6 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, onMerge
     setTimeout(() => (suppressClick.current = false));
     setDragging(undefined);
     setPreview(undefined);
-    const merge = d.merge && latest.current.find((row) => row.original.id === d.merge)?.original;
-    if (merge) return setChoice({ trx: d.trx, parent: d.parent, merge });
     if (d.parent === d.trx.parent) return;
     animateUntil.current = Date.now() + 1000;
     onLink(d.trx, d.parent);
@@ -259,7 +215,6 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, onMerge
     drag.current = {
       trx,
       parent: trx.parent,
-      merge: null,
       startY: evt.pageY,
       active: false,
       clientX: evt.clientX,
@@ -272,12 +227,6 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, onMerge
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
   };
-
-  /** The transaction the dropped one would be grouped under, if grouping would change anything */
-  const choiceParent =
-    choice?.parent && choice.parent !== choice.trx.parent
-      ? rows.find((row) => row.original.id === choice.parent)?.original
-      : undefined;
 
   return (
     <table className="w-full table-fixed whitespace-nowrap text-sm">
@@ -342,9 +291,7 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, onMerge
                 "bg-primary/5 hover:bg-primary/10 focus-visible:bg-primary/10",
               /* No divider between a parent and its linked transactions, so the group reads as one block */
               display[idx + 1]?.original.parent === (row.original.parent ?? row.original.id) && "border-b-0",
-              dragging &&
-                (preview?.parent === row.original.id || preview?.merge === row.original.id) &&
-                "bg-primary/10 hover:bg-primary/10",
+              dragging && preview?.parent === row.original.id && "bg-primary/10 hover:bg-primary/10",
               /* The dragged row stays in place, dimmed, while a ghost copy follows the pointer */
               dragging === row.original.id && "opacity-40"
             )}
@@ -379,53 +326,6 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, onMerge
           </div>,
           document.body
         )}
-      {choice && (
-        <Dialog open onOpenChange={(open) => !open && setChoice(undefined)}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Merge transactions?</DialogTitle>
-              <DialogDescription>
-                Are <span className="font-medium text-foreground">{choice.trx.name || "Untitled"}</span> and{" "}
-                <span className="font-medium text-foreground">{choice.merge.name || "Untitled"}</span> the same
-                transaction?
-              </DialogDescription>
-            </DialogHeader>
-            <DialogBody role="radiogroup" className="gap-2">
-              <ChoiceOption
-                title="Yes, merge them"
-                detail="Merge the two together, avoiding duplicates"
-                selected={choice.action === "merge"}
-                onClick={() => setChoice({ ...choice, action: "merge" })}
-              />
-              {choiceParent && (
-                <ChoiceOption
-                  title="No, group them"
-                  detail="Group one under the other, adding to the same total"
-                  selected={choice.action === "group"}
-                  onClick={() => setChoice({ ...choice, action: "group" })}
-                />
-              )}
-            </DialogBody>
-            <DialogFooter>
-              <Button variant="outline" size="sm" onClick={() => setChoice(undefined)}>
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                disabled={!choice.action}
-                onClick={() => {
-                  setChoice(undefined);
-                  animateUntil.current = Date.now() + 1000;
-                  if (choice.action === "merge") onMerge(choice.trx, choice.merge);
-                  else if (choiceParent) onLink(choice.trx, choiceParent.id);
-                }}
-              >
-                Confirm
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
     </table>
   );
 };

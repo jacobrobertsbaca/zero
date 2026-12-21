@@ -119,7 +119,6 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
     applyDelete,
     starTransaction,
     linkTransaction,
-    mergeTransaction,
     fetchMore,
     isLoading,
     isValidating,
@@ -226,11 +225,6 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
     [linkTransaction]
   );
 
-  const handleMerge = useCallback(
-    (synced: Transaction, manual: Transaction) => wrapAsync(() => mergeTransaction(synced, manual)),
-    [mergeTransaction]
-  );
-
   const table = useReactTable({
     data,
     columns,
@@ -311,7 +305,6 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
             table={table}
             budgets={budgets}
             onLink={handleLink}
-            onMerge={handleMerge}
             setSidebarTrx={(trx) => {
               setSidebarTrx({
                 ...trx,
