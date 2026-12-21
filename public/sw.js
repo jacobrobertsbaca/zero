@@ -6,6 +6,7 @@
 
 const CACHE = "zero-v1";
 const PAGES = ["/transactions", "/budgets", "/settings"];
+const HOME = "/transactions"; // Where "/" redirects to (see next.config.js), and the home screen app's start_url
 const PUBLIC_FILE = /\.(?:png|svg|jpg|jpeg|gif|webp|ico|json|txt|woff2?)$/;
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -61,8 +62,10 @@ async function page(event, path) {
   try {
     return await update;
   } catch (err) {
+    /* Offline without a copy of this page (e.g. "/", which only redirects): show a page of the same route, or home */
     const other = await sibling(cache, path);
     if (other) return other;
+    if (await cache.match(HOME)) return Response.redirect(new URL(HOME, self.location.origin).href, 302);
     throw err;
   }
 }

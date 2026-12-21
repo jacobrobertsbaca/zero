@@ -21,7 +21,7 @@
       "purpose": "maskable"
     }
   ],
-  "start_url": ".",
+  "start_url": "/transactions",
   "display": "standalone",
   "theme_color": "#82adad",
   "background_color": "#82adad"
