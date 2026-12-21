@@ -22,7 +22,7 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.7.0
 
       - name: Push migrations
-        run: supabase db push --db-url "$PRODUCTION_DB_URL"
+        run: supabase db push --yes --remote="$PRODUCTION_DB_URL"
