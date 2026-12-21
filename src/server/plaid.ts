@@ -682,7 +682,7 @@ export const syncTransactions = async (itemId: string): Promise<void> => {
     item.owner,
     removed
       .map((txn) => txn.transaction_id)
-      .concat(upserted.map((txn) => txn.pending_transaction_id ?? txn.transaction_id))
+      .concat(upserted.flatMap((txn) => [txn.transaction_id, txn.pending_transaction_id ?? txn.transaction_id]))
   );
 
   const categoryIds = [...new Set([...universe.values()].map((t) => t.category).filter(Boolean) as string[])];
@@ -696,7 +696,8 @@ export const syncTransactions = async (itemId: string): Promise<void> => {
 
   await Promise.all([
     ...upserted.flatMap((txn) => {
-      const existing = universe.get(txn.pending_transaction_id ?? txn.transaction_id);
+      const existing =
+        universe.get(txn.transaction_id) ?? universe.get(txn.pending_transaction_id ?? txn.transaction_id);
       if (existing?.sync?.status === SyncStatus.Removed) return [];
       const overrides = existing?.sync?.details.overrides ?? {};
       const details = buildSyncDetails(txn, item, overrides);
