@@ -2,9 +2,13 @@
 
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "src/components/ui/button";
+import { useLiveBudgets } from "src/hooks/use-api";
 import { BudgetSidebar } from "src/sections/budgets/common/budget-sidebar";
+import BudgetCard from "src/sections/budgets/overview/budget-card";
+import { BudgetGrid } from "src/sections/budgets/overview/budget-grid";
+import { Budget } from "src/types/budget/types";
 import { Dates } from "src/types/utils/types";
 import { cn } from "src/utils";
 
@@ -66,5 +70,24 @@ export function AddBudgetCard() {
       </button>
       <NewBudgetSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
     </>
+  );
+}
+
+export function LiveBudgetGrid({
+  budgets: serverBudgets,
+  details,
+}: {
+  budgets: readonly Budget[];
+  details: Record<string, ReactNode>;
+}) {
+  const budgets = useLiveBudgets(serverBudgets, true);
+
+  return (
+    <BudgetGrid actions={<NewBudgetButton />} dropdown={budgets.length > 0}>
+      {budgets.length === 0 && <AddBudgetCard />}
+      {budgets.map((b) => (
+        <BudgetCard key={b.id} budget={b} details={details[b.id]} />
+      ))}
+    </BudgetGrid>
   );
 }

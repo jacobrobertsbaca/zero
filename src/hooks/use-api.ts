@@ -1,20 +1,16 @@
-import { produce, Draft } from "immer";
+import { castDraft, produce, Draft } from "immer";
 import useSWR, { useSWRConfig } from "swr";
-import { useCallback, useMemo } from "react";
-import {
-  listBudgets,
-  getPlaidConnections,
-  linkTransaction as linkTransactionAction,
-  putTransaction as putTransactionAction,
-  searchTransactions,
-} from "src/server/actions";
+import { useCallback, useEffect, useMemo } from "react";
+import { listBudgets, getPlaidConnections, searchTransactions } from "src/server/actions";
 import type { Budget } from "src/types/budget/types";
+import type { Category } from "src/types/category/types";
 import type { PlaidConnections } from "src/types/plaid/types";
 import { linkedAmountAfter } from "src/types/transaction/methods";
 import { Transaction, TransactionPage, TransactionQuery } from "src/types/transaction/types";
 import useSWRInfinite from "swr/infinite";
 import { isEqual } from "lodash";
 import { toast } from "sonner";
+import { localId, mutateCache, runOrQueue, useOnSync, usePendingChanges } from "src/utils/offline";
 
 /* ================================================================================================================= *
  * Cache Keys                                                                                                        *
@@ -36,6 +32,97 @@ export const useBudgets = () => {
     isLoading,
   };
 };
+
+/**
+ * Returns {@link server} budgets, or the locally cached budgets while there are unsynced offline changes.
+ * Keeps the local cache up to date with server data otherwise.
+ * @param server    Budgets rendered by the server
+ * @param complete  Whether {@link server} is every budget (vs. just some of them)
+ */
+export const useLiveBudgets = (server: readonly Budget[], complete: boolean): readonly Budget[] => {
+  const pending = usePendingChanges();
+  const { data, mutate } = useSWR<readonly Budget[]>(BudgetsKey); // No fetcher: only reads the cache
+
+  useEffect(() => {
+    if (pending) return;
+    void mutate(
+      (cached) =>
+        complete || !cached
+          ? server
+          : [...cached.filter((b) => !server.some((s) => s.id === b.id)), ...server],
+      { revalidate: false }
+    );
+  }, [server, complete, pending, mutate]);
+
+  return pending && data ? data : server;
+};
+
+/* ================================================================================================================= *
+ * Writes                                                                                                            *
+ * ================================================================================================================= *
+ * These wrap the server actions so they also work offline: while offline, changes are queued and an optimistic   *
+ * result is returned (and applied to the local budgets cache). See src/utils/offline.ts.                             *
+ * ================================================================================================================= */
+
+const updateBudgets = (update: (budgets: Draft<Budget>[]) => void) =>
+  mutateCache<readonly Budget[]>(BudgetsKey, (budgets?: readonly Budget[]) => budgets && produce(budgets, update), { revalidate: false });
+
+const updateCategories = (budgetId: string, update: (categories: Draft<Category>[]) => void) =>
+  updateBudgets((budgets) => {
+    const budget = budgets.find((b) => b.id === budgetId);
+    if (budget) update(budget.categories);
+  });
+
+const upsert = <T extends { id: string }>(items: Draft<T>[], item: T) => {
+  const index = items.findIndex((i) => i.id === item.id);
+  if (index >= 0) items[index] = castDraft(item);
+  else items.push(castDraft(item));
+};
+
+const remove = <T extends { id: string }>(items: Draft<T>[], id: string) => {
+  const index = items.findIndex((i) => i.id === id);
+  if (index >= 0) items.splice(index, 1);
+};
+
+export const putBudget = (budget: Omit<Budget, "categories">) =>
+  runOrQueue("putBudget", [budget], () => {
+    const saved: Budget = { categories: [], ...budget, id: budget.id || localId() };
+    updateBudgets((budgets) => upsert(budgets, saved));
+    return saved;
+  });
+
+export const deleteBudget = (budget: Budget) =>
+  runOrQueue("deleteBudget", [budget], () => {
+    updateBudgets((budgets) => remove(budgets, budget.id));
+  });
+
+export const putCategory = (budgetId: string, category: Category) =>
+  runOrQueue("putCategory", [budgetId, category], () => {
+    const saved: Category = { ...category, id: category.id || localId() };
+    updateCategories(budgetId, (categories) => upsert(categories, saved));
+    return saved;
+  });
+
+export const deleteCategory = (budgetId: string, categoryId: string) =>
+  runOrQueue("deleteCategory", [budgetId, categoryId], () => {
+    updateCategories(budgetId, (categories) => remove(categories, categoryId));
+  });
+
+export const reorderCategories = (budgetId: string, categoryIds: string[]) =>
+  runOrQueue("reorderCategories", [budgetId, categoryIds], () => {
+    updateCategories(budgetId, (categories) => {
+      categories.sort((a, b) => categoryIds.indexOf(a.id) - categoryIds.indexOf(b.id));
+    });
+  });
+
+export const putTransaction = (transaction: Transaction) =>
+  runOrQueue("putTransaction", [transaction], () => ({ ...transaction, id: transaction.id || localId() }));
+
+export const linkTransaction = (transaction: Transaction, parentId: string | null) =>
+  runOrQueue("linkTransaction", [transaction, parentId], () => ({ ...transaction, parent: parentId }));
+
+export const deleteTransaction = (transaction: Transaction) =>
+  runOrQueue("deleteTransaction", [transaction], () => undefined);
 
 /* ================================================================================================================= *
  * Plaid                                                                                                             *
@@ -116,6 +203,8 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
     { keepPreviousData: true, fallbackData }
   );
 
+  useOnSync(() => void mutate());
+
   /**
    * Invalidates all transaction queries, except for the current one.
    * When changing a transaction, we expect to get updated data when entering a new query.
@@ -166,19 +255,19 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
   /** Apply a saved transaction to the local SWR cache (server write already happened). */
   const applyPut = useCallback(
     async (transaction: Transaction) => {
-      await mutate((cache) => mutateTransactions(cache, transaction.id, transaction), {
+      await mutate((cache) => mutateTransactions(cache ?? data, transaction.id, transaction), {
         revalidate: !!transaction.parent,
       });
       await invalidateQueries(transaction.budget ?? undefined);
     },
-    [mutate, invalidateQueries]
+    [mutate, invalidateQueries, data]
   );
 
   /** Optimistically links a transaction under {@link parentId} (or unlinks if `null`) and persists it. */
   const linkTransaction = useCallback(
     async (transaction: Transaction, parentId: string | null) => {
       await mutate(
-        linkTransactionAction(transaction, parentId).then(() => undefined),
+        linkTransaction(transaction, parentId).then(() => undefined),
         {
           optimisticData: (_, displayed) =>
             produce(displayed!, (draft) => {
@@ -205,29 +294,29 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
 
       await mutate(
         async (cache) => {
-          putTransactionAction(newTransaction).catch((err) => {
+          putTransaction(newTransaction).catch((err) => {
             console.error(err);
             toast.error(`Couldn't ${newTransaction.starred ? "star" : "unstar"} transaction`);
-            mutate((cache) => mutateTransactions(cache, transaction.id, () => transaction));
+            mutate((cache) => mutateTransactions(cache ?? data, transaction.id, () => transaction));
           });
           invalidateQueries();
-          return mutateTransactions(cache, transaction.id, () => newTransaction);
+          return mutateTransactions(cache ?? data, transaction.id, () => newTransaction);
         },
         { revalidate: false }
       );
     },
-    [invalidateQueries, mutate]
+    [invalidateQueries, mutate, data]
   );
 
   /** Apply a deleted transaction to the local SWR cache (server write already happened). */
   const applyDelete = useCallback(
     async (transaction: Transaction) => {
-      await mutate((cache) => mutateTransactions(cache, transaction.id, () => undefined), {
+      await mutate((cache) => mutateTransactions(cache ?? data, transaction.id, () => undefined), {
         revalidate: !!(transaction.parent || transaction.linkedAmount),
       });
       await invalidateQueries(transaction.budget ?? undefined);
     },
-    [mutate, invalidateQueries]
+    [mutate, invalidateQueries, data]
   );
 
   return {

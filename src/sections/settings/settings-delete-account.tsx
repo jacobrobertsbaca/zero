@@ -7,6 +7,7 @@ import { DeleteDialog } from "src/components/delete-dialog";
 import { Button } from "src/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "src/components/ui/card";
 import { deleteAccount } from "src/server/actions";
+import { clearOfflineData } from "src/utils/offline";
 import { supabase } from "src/utils/supabase/client";
 import { wrapAsync } from "src/utils/wrap-errors";
 
@@ -20,6 +21,7 @@ export function SettingsDeleteAccount() {
     await wrapAsync(async () => {
       await deleteAccount();
       await supabase.auth.signOut();
+      await clearOfflineData();
       toast.success("Successfully deleted your account.");
       router.replace("/login");
     });

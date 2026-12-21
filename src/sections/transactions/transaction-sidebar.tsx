@@ -11,7 +11,7 @@ import { NoteField } from "src/components/form/note-field";
 import { EditActions, EditState } from "src/components/sidebar/edit-actions";
 import { Sidebar } from "src/components/sidebar/sidebar";
 import { Button } from "src/components/ui/button";
-import { deleteTransaction, putTransaction } from "src/server/actions";
+import { deleteTransaction, putTransaction } from "src/hooks/use-api";
 import { Budget } from "src/types/budget/types";
 import { CategoryType } from "src/types/category/types";
 import { moneyFactor, moneyFormat } from "src/types/money/methods";

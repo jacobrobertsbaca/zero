@@ -16,7 +16,7 @@ import { SelectField } from "src/components/form/select-field";
 import { MoneyField } from "src/components/form/money-field";
 import { Budget } from "src/types/budget/types";
 import * as Yup from "yup";
-import { deleteCategory, putCategory } from "src/server/actions";
+import { deleteCategory, putCategory } from "src/hooks/use-api";
 import { Sidebar } from "src/components/sidebar/sidebar";
 import { DeleteDialog } from "src/components/delete-dialog";
 import { TransactionsLink } from "src/sections/transactions/transactions-link";

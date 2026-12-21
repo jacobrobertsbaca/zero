@@ -1,11 +1,12 @@
 import { FormikValues } from "formik";
 import { X } from "lucide-react";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Form, FormProps } from "../form/form";
 import { Button } from "src/components/ui/button";
 import { Separator } from "src/components/ui/separator";
 import { Sheet, SheetContent, SheetTitle } from "src/components/ui/sheet";
 import { cn } from "src/utils";
+import { trackOpenForm } from "src/utils/offline";
 
 type SidebarFooterContextValue = {
   el: HTMLElement | null;
@@ -43,6 +44,7 @@ type SidebarProps<T extends FormikValues> = {
 
 export const Sidebar = <T extends FormikValues>({ open, onClose, children, FormProps, title }: SidebarProps<T>) => {
   const [footerEl, setFooterEl] = useState<HTMLElement | null>(null);
+  useEffect(() => (open ? trackOpenForm() : undefined), [open]);
   const formProps = FormProps
     ? { className: cn("flex h-full flex-col overflow-hidden", FormProps.className), ...FormProps }
     : {

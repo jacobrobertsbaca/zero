@@ -13,7 +13,7 @@ import { Budget } from "src/types/budget/types";
 import { moneyAbs, moneyFactor, moneySub, RoundingMode } from "src/types/money/methods";
 import { Money } from "src/types/money/types";
 import { cn } from "src/utils";
-import { reorderCategories } from "src/server/actions";
+import { reorderCategories } from "src/hooks/use-api";
 
 function RemainingLabel({ actual, nominal }: { actual: Money; nominal: Money }) {
   const delta = moneySub(nominal, actual);

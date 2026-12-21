@@ -8,7 +8,7 @@ import { isEqual } from "lodash";
 import { useCallback, useState } from "react";
 import { EditActions, EditState } from "src/components/sidebar/edit-actions";
 import { DeleteDialog } from "src/components/delete-dialog";
-import { deleteBudget, putBudget } from "src/server/actions";
+import { deleteBudget, putBudget } from "src/hooks/use-api";
 import { datesDays } from "src/types/utils/methods";
 import { budgetMaxDays, budgetMaxYears } from "../../../types/budget/methods";
 

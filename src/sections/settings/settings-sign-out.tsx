@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback } from "react";
 import { Button } from "src/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "src/components/ui/card";
+import { clearOfflineData, flush } from "src/utils/offline";
 import { supabase } from "src/utils/supabase/client";
 import { wrapAsync } from "src/utils/wrap-errors";
 
@@ -12,8 +13,10 @@ export function SettingsSignOut() {
 
   const onClick = useCallback(async () => {
     await wrapAsync(async () => {
+      await flush(); // Sync offline changes while still signed in
       const { error } = await supabase.auth.signOut();
       if (error) throw new Error(error.message);
+      await clearOfflineData();
       router.replace("/login");
     });
   }, [router]);

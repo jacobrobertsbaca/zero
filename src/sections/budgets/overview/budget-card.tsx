@@ -1,14 +1,16 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Budget } from "src/types/budget/types";
 import { dateFormat } from "src/types/utils/methods";
-import { BudgetCardDetails } from "./budget-card-details";
 import { cn } from "src/utils";
 
 type BudgetCardProps = {
   budget: Budget;
+  /** Rendered at the bottom of the card (e.g. `BudgetCardDetails`) */
+  details?: ReactNode;
 };
 
-export default function BudgetCard({ budget }: BudgetCardProps) {
+export default function BudgetCard({ budget, details }: BudgetCardProps) {
   return (
     <Link
       href={`/budgets/${budget.id}`}
@@ -24,7 +26,7 @@ export default function BudgetCard({ budget }: BudgetCardProps) {
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col justify-end">
-        <BudgetCardDetails budgetId={budget.id} />
+        {details}
       </div>
     </Link>
   );
