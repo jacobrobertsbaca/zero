@@ -180,8 +180,8 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
       await mutate(
         linkTransactionAction(transaction, parentId).then(() => undefined),
         {
-          optimisticData: (cache) =>
-            produce(cache!, (draft) => {
+          optimisticData: (_, displayed) =>
+            produce(displayed!, (draft) => {
               for (const trx of draft.flatMap((page) => page.transactions)) {
                 trx.linkedAmount = linkedAmountAfter(trx, transaction, transaction.parent, parentId, budgets);
                 if (trx.id === transaction.id) trx.parent = parentId;
