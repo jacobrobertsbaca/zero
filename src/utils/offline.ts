@@ -6,7 +6,6 @@ import {
   deleteBudget,
   deleteCategory,
   deleteTransaction,
-  linkTransaction,
   putBudget,
   putCategory,
   putTransaction,
@@ -27,7 +26,6 @@ const ACTIONS = {
   deleteCategory,
   reorderCategories,
   putTransaction,
-  linkTransaction,
   deleteTransaction,
 };
 

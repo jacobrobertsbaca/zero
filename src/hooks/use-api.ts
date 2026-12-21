@@ -5,8 +5,9 @@ import { listBudgets, getPlaidConnections, searchTransactions } from "src/server
 import type { Budget } from "src/types/budget/types";
 import type { Category } from "src/types/category/types";
 import type { PlaidConnections } from "src/types/plaid/types";
-import { linkedAmountAfter } from "src/types/transaction/methods";
-import { Transaction, TransactionPage, TransactionQuery } from "src/types/transaction/types";
+import { moneyFactor } from "src/types/money/methods";
+import { isIncome, linkedAmountAfter } from "src/types/transaction/methods";
+import { SyncStatus, Transaction, TransactionPage, TransactionQuery } from "src/types/transaction/types";
 import useSWRInfinite from "swr/infinite";
 import { isEqual } from "lodash";
 import { toast } from "sonner";
@@ -47,9 +48,7 @@ export const useLiveBudgets = (server: readonly Budget[], complete: boolean): re
     if (pending) return;
     void mutate(
       (cached) =>
-        complete || !cached
-          ? server
-          : [...cached.filter((b) => !server.some((s) => s.id === b.id)), ...server],
+        complete || !cached ? server : [...cached.filter((b) => !server.some((s) => s.id === b.id)), ...server],
       { revalidate: false }
     );
   }, [server, complete, pending, mutate]);
@@ -65,10 +64,13 @@ export const useLiveBudgets = (server: readonly Budget[], complete: boolean): re
  * New records (empty id) get their id here: the server creates records with ids it hasn't seen.                      *
  * ================================================================================================================= */
 
-const withId = <T extends { id: string }>(record: T): T => (record.id ? record : { ...record, id: crypto.randomUUID() });
+const withId = <T extends { id: string }>(record: T): T =>
+  record.id ? record : { ...record, id: crypto.randomUUID() };
 
 const updateBudgets = (update: (budgets: Draft<Budget>[]) => void) =>
-  mutateCache<readonly Budget[]>(BudgetsKey, (budgets?: readonly Budget[]) => budgets && produce(budgets, update), { revalidate: false });
+  mutateCache<readonly Budget[]>(BudgetsKey, (budgets?: readonly Budget[]) => budgets && produce(budgets, update), {
+    revalidate: false,
+  });
 
 const updateCategories = (budgetId: string, update: (categories: Draft<Category>[]) => void) =>
   updateBudgets((budgets) => {
@@ -125,9 +127,6 @@ export const putTransaction = (transaction: Transaction) => {
   transaction = withId(transaction);
   return runOrQueue("putTransaction", [transaction], () => transaction);
 };
-
-export const linkTransaction = (transaction: Transaction, parentId: string | null) =>
-  runOrQueue("linkTransaction", [transaction, parentId], () => ({ ...transaction, parent: parentId }));
 
 export const deleteTransaction = (transaction: Transaction) =>
   runOrQueue("deleteTransaction", [transaction], () => undefined);
@@ -271,24 +270,78 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
     [mutate, invalidateQueries, data]
   );
 
-  /** Optimistically links a transaction under {@link parentId} (or unlinks if `null`) and persists it. */
+  /**
+   * Optimistically links a transaction under {@link parentId} (or unlinks if `null`) and persists it.
+   * Linking an unconfirmed transaction confirms it with the parent's budget and category.
+   */
   const linkTransaction = useCallback(
     async (transaction: Transaction, parentId: string | null) => {
+      const parent = data?.flatMap((page) => page.transactions).find((trx) => trx.id === parentId);
+      const linked = produce(transaction, (draft) => {
+        draft.parent = parentId;
+        if (!parent || draft.sync?.status !== SyncStatus.Pending) return;
+        draft.budget = parent.budget;
+        draft.category = parent.category;
+        const amount = draft.sync.details.amount;
+        if (!draft.sync.details.overrides.amount)
+          draft.amount = isIncome(parent, budgets) ? moneyFactor(amount, -1) : amount;
+      });
+
       await mutate(
-        linkTransaction(transaction, parentId).then(() => undefined),
+        putTransaction(linked).then(() => undefined),
         {
           optimisticData: (_, displayed) =>
             produce(displayed!, (draft) => {
               for (const trx of draft.flatMap((page) => page.transactions)) {
-                trx.linkedAmount = linkedAmountAfter(trx, transaction, transaction.parent, parentId, budgets);
-                if (trx.id === transaction.id) trx.parent = parentId;
+                trx.linkedAmount = linkedAmountAfter(trx, linked, transaction.parent, parentId, budgets);
+                if (trx.id === linked.id) Object.assign(trx, castDraft(linked));
               }
             }),
           populateCache: false,
           revalidate: true,
         }
       );
-      await invalidateQueries();
+      await invalidateQueries(linked.budget ?? undefined);
+    },
+    [mutate, invalidateQueries, budgets, data]
+  );
+
+  /**
+   * Optimistically merges the unconfirmed transaction {@link synced} into the manual transaction {@link manual}, which
+   * it duplicates. The manual transaction keeps its own fields and takes over the sync data, replacing {@link synced}.
+   */
+  const mergeTransaction = useCallback(
+    async (synced: Transaction, manual: Transaction) => {
+      const sync = synced.sync!;
+      const inferred = isIncome(manual, budgets) ? moneyFactor(sync.details.amount, -1) : sync.details.amount;
+      const merged = produce(manual, (draft) => {
+        draft.sync = castDraft({
+          ...sync,
+          status: SyncStatus.Confirmed,
+          details: {
+            ...sync.details,
+            /* Future syncs keep the manual transaction's name, and its amount if it differs from the synced one */
+            overrides: { name: true, ...(inferred.amount !== manual.amount.amount && { amount: true }) },
+          },
+        });
+      });
+
+      await mutate(
+        putTransaction(merged).then(() => undefined),
+        {
+          optimisticData: (_, displayed) =>
+            produce(displayed!, (draft) => {
+              for (const page of draft) {
+                page.transactions = page.transactions.filter((trx) => trx.id !== synced.id);
+                const into = page.transactions.find((trx) => trx.id === merged.id);
+                if (into) into.sync = castDraft(merged.sync);
+              }
+            }),
+          populateCache: false,
+          revalidate: true,
+        }
+      );
+      await invalidateQueries(merged.budget ?? undefined);
     },
     [mutate, invalidateQueries, budgets]
   );
@@ -348,6 +401,9 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
 
     /** Optimistically links or unlinks a transaction */
     linkTransaction,
+
+    /** Optimistically merges an unconfirmed transaction into a manual one it duplicates */
+    mergeTransaction,
 
     /** Apply a deleted transaction to the cache */
     applyDelete,

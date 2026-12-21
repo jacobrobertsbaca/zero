@@ -6,7 +6,7 @@ import { supabase } from "src/utils/supabase/server";
 import { PostgrestFilterBuilder, PostgrestTransformBuilder } from "@supabase/postgrest-js";
 import { HttpError, NotFound } from "./errors";
 import { Category, CategoryType, Period, Recurrence, RecurrenceType, RolloverMode } from "src/types/category/types";
-import { defaultCurrency, moneyFactor, moneySum } from "src/types/money/methods";
+import { defaultCurrency, moneySum } from "src/types/money/methods";
 import { linkedContribution } from "src/types/transaction/methods";
 import { categoryNominal, onCategoryNominal, onRecurrence, periodCompare } from "src/types/category/methods";
 import { isEqual } from "lodash";
@@ -538,6 +538,17 @@ export const putTransaction = async (owner: string, trx: Transaction): Promise<T
   /* Ensure an existing transaction with this id isn't someone else's */
   await exists("transactions", owner, trx.id);
 
+  /* Only one level of linking: under one of the owner's confirmed, unlinked transactions, and only without children */
+  if (trx.parent) {
+    const [[parent], children] = await Promise.all([
+      wrap(supabase.from("transactions").select("parent, sync_status").eq("owner", owner).eq("id", trx.parent)),
+      wrap(supabase.from("transactions").select("id").eq("owner", owner).eq("parent", trx.id).limit(1)),
+    ]);
+    const valid = parent && !parent.parent && parent.sync_status !== SyncStatus.Pending && !children.length;
+    if (!valid || trx.parent === trx.id)
+      throw new HttpError(400, "Transactions can only be linked under a confirmed, unlinked transaction");
+  }
+
   /* Set metadata */
   trx = produce(trx, (draft) => {
     draft.lastModified = new Date().toISOString();
@@ -545,60 +556,21 @@ export const putTransaction = async (owner: string, trx: Transaction): Promise<T
       draft.sync.status = !draft.budget || !draft.category ? SyncStatus.Pending : SyncStatus.Confirmed;
   });
 
+  /* Sync ids are unique, so an unconfirmed duplicate holding this one is replaced (merged into this transaction) */
+  if (trx.sync) {
+    const duplicate = supabase.from("transactions").delete().eq("owner", owner).eq("sync_id", trx.sync.id);
+    await wrap(duplicate.neq("id", trx.id).eq("sync_status", SyncStatus.Pending));
+  }
+
   /* Write transaction to the database using `put_transaction` rpc */
   await wrap(
     supabase.rpc("put_transaction", {
       transaction_json: formatTransaction(owner, trx),
     })
   );
+  await wrap(supabase.from("transactions").update({ parent: trx.parent }).eq("owner", owner).eq("id", trx.id));
 
   return trx;
-};
-
-/**
- * Links {@link trx} under the transaction {@link parentId}, or unlinks it if `null`.
- * {@link trx} is also saved, so passing a previous snapshot restores it (used for undo).
- * Linking a pending transaction confirms it with the parent's budget and category.
- */
-export const linkTransaction = async (
-  owner: string,
-  trx: Transaction,
-  parentId: string | null
-): Promise<Transaction> => {
-  if (parentId) {
-    const parents = await wrap(
-      supabase
-        .from("transactions")
-        .select("id, budget, category, parent, sync_status")
-        .eq("owner", owner)
-        .eq("id", parentId)
-    );
-    const parent = parents[0];
-    if (!parent || parent.id === trx.id || parent.parent || parent.sync_status !== SyncStatus.Confirmed)
-      throw new HttpError(400, "Transactions can only be linked under a confirmed, unlinked transaction");
-
-    const children = await wrap(supabase.from("transactions").select("id").eq("owner", owner).eq("parent", trx.id));
-    if (children.length > 0) throw new HttpError(400, "Transactions with linked transactions can't be linked");
-
-    if (trx.sync?.status === SyncStatus.Pending) {
-      const categories = await wrap(
-        supabase.from("categories").select("type").eq("owner", owner).eq("id", parent.category)
-      );
-      const income = categories[0]?.type === CategoryType.Income;
-      trx = produce(trx, (draft) => {
-        draft.budget = parent.budget;
-        draft.category = parent.category;
-        if (!draft.sync!.details.overrides.amount)
-          draft.amount = income ? moneyFactor(draft.sync!.details.amount, -1) : draft.sync!.details.amount;
-      });
-    }
-  }
-
-  trx = await putTransaction(owner, trx);
-  await wrap(supabase.from("transactions").update({ parent: parentId }).eq("owner", owner).eq("id", trx.id));
-  return produce(trx, (draft) => {
-    draft.parent = parentId;
-  });
 };
 
 export const getTransactionsBySyncIds = async (owner: string, syncIds: string[]): Promise<Map<string, Transaction>> => {

@@ -7,7 +7,6 @@ import {
   deleteBudget as deleteBudgetRecord,
   deleteCategory as deleteCategoryRecord,
   deleteTransaction as deleteTransactionRecord,
-  linkTransaction as linkTransactionRecord,
   listBudgets as listBudgetsRecord,
   putBudget as putBudgetRecord,
   putCategory as putCategoryRecord,
@@ -128,16 +127,6 @@ export async function putTransaction(transaction: Transaction): Promise<Transact
   const parsed = TransactionSchema.parse(transaction);
   const owner = await userId();
   const result = await putTransactionRecord(owner, parsed);
-  if (transaction.budget) revalidateTransaction(transaction.budget);
-  if (result.budget) revalidateTransaction(result.budget);
-  return result;
-}
-
-export async function linkTransaction(transaction: Transaction, parentId: string | null): Promise<Transaction> {
-  const parsed = TransactionSchema.parse(transaction);
-  const pid = z.string().min(1).nullable().parse(parentId);
-  const owner = await userId();
-  const result = await linkTransactionRecord(owner, parsed, pid);
   if (transaction.budget) revalidateTransaction(transaction.budget);
   if (result.budget) revalidateTransaction(result.budget);
   return result;
