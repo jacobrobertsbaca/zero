@@ -1,4 +1,4 @@
-import { cacheLife, cacheTag, revalidatePath, revalidateTag, updateTag } from "next/cache";
+import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 import {
   Configuration,
   CountryCode,
@@ -9,7 +9,13 @@ import {
   type AccountBase,
   type Transaction as PlaidTransaction,
 } from "plaid";
-import { wrap, getTransactionsBySyncIds, putTransaction, deleteTransaction } from "src/server/common";
+import {
+  wrap,
+  getTransactionsBySyncIds,
+  searchTransactions,
+  putTransaction,
+  deleteTransaction,
+} from "src/server/common";
 import { HttpError } from "src/server/errors";
 import { getSubscription } from "src/server/billing";
 import { tags } from "src/server/tags";
@@ -23,7 +29,8 @@ import type {
   PlaidItemStatus,
   PlaidSyncItem,
 } from "src/types/plaid/types";
-import { SyncStatus, type SyncDetails } from "src/types/transaction/types";
+import { SyncStatus, type SyncDetails, type Transaction } from "src/types/transaction/types";
+import { asDate, asDateString } from "src/types/utils/methods";
 import { getAppOrigin } from "src/utils/server";
 import { supabase } from "src/utils/supabase/server";
 import { z } from "zod";
@@ -665,6 +672,74 @@ const getPlaidSyncItem = async (itemId: string): Promise<PlaidSyncItem | null> =
   };
 };
 
+/** Manually entered transactions match Plaid transactions dated within this many days of each other, inclusive. */
+const MANUAL_MATCH_DAYS = 3;
+
+/**
+ * Syncs Plaid transactions into transactions the user already entered manually, rather than creating new ones.
+ * A Plaid transaction that isn't already confirmed matches the closest-dated categorized manual transaction with the
+ * amount sync would give it (negated for income categories) within {@link MANUAL_MATCH_DAYS} days of it. Each
+ * manual transaction matches at most once. Matches are added to {@link universe}, replacing any unconfirmed or deleted
+ * transaction synced from the same Plaid transaction, which is deleted.
+ */
+const matchManualTransactions = async (
+  item: PlaidSyncItem,
+  upserted: PlaidTransaction[],
+  universe: Map<string, Transaction>
+): Promise<void> => {
+  const txns = upserted.flatMap((txn) => {
+    const existing = universe.get(txn.transaction_id) ?? universe.get(txn.pending_transaction_id ?? "");
+    const known = item.accounts.some((account) => account.accountId === txn.account_id);
+    return !known || existing?.sync?.status === SyncStatus.Confirmed ? [] : [{ txn, existing }];
+  });
+  if (txns.length === 0) return;
+
+  const dateOf = (txn: PlaidTransaction) => (txn.authorized_date || txn.date).replaceAll("-", "");
+  const dates = txns.map(({ txn }) => dateOf(txn)).sort();
+  const { transactions } = await searchTransactions(
+    item.owner,
+    {
+      filter: {
+        type: "and",
+        filters: [
+          { type: "column", column: "date", filter: "gte", value: asDateString(dates[0], -MANUAL_MATCH_DAYS) },
+          { type: "column", column: "date", filter: "lte", value: asDateString(dates.at(-1)!, MANUAL_MATCH_DAYS) },
+        ],
+      },
+    },
+    undefined,
+    1000
+  );
+  const manual = transactions.filter((trx) => !trx.sync && trx.budget && trx.category);
+  if (manual.length === 0) return;
+
+  const categories = await wrap(
+    supabase
+      .from("categories")
+      .select("id, type")
+      .eq("owner", item.owner)
+      .in("id", [...new Set(manual.map((trx) => trx.category!))])
+  );
+  const income = new Set(categories.filter((c) => c.type === CategoryType.Income).map((c) => c.id));
+
+  for (const { txn, existing } of txns) {
+    const date = dateOf(txn);
+    const distance = (trx: Transaction) => Math.abs(asDate(trx.date).getTime() - asDate(date).getTime());
+    const [match] = manual
+      .filter(
+        (trx) =>
+          trx.amount.amount === Math.round(txn.amount * 100) * (income.has(trx.category!) ? -1 : 1) &&
+          trx.date >= asDateString(date, -MANUAL_MATCH_DAYS) &&
+          trx.date <= asDateString(date, MANUAL_MATCH_DAYS)
+      )
+      .sort((a, b) => distance(a) - distance(b));
+    if (!match) continue;
+    if (existing) await wrap(supabase.from("transactions").delete().eq("owner", item.owner).eq("id", existing.id));
+    manual.splice(manual.indexOf(match), 1);
+    universe.set(txn.transaction_id, match);
+  }
+};
+
 /**
  * Syncs Plaid transactions for all active accounts associated with the Plaid item ID {@link itemId}.
  */
@@ -685,6 +760,8 @@ export const syncTransactions = async (itemId: string): Promise<void> => {
       .concat(upserted.flatMap((txn) => [txn.transaction_id, txn.pending_transaction_id ?? txn.transaction_id]))
   );
 
+  await matchManualTransactions(item, upserted, universe);
+
   const categoryIds = [...new Set([...universe.values()].map((t) => t.category).filter(Boolean) as string[])];
   const categoryTypes = new Map<string, CategoryType>();
   if (categoryIds.length > 0) {
@@ -696,8 +773,7 @@ export const syncTransactions = async (itemId: string): Promise<void> => {
 
   await Promise.all([
     ...upserted.flatMap((txn) => {
-      const existing =
-        universe.get(txn.transaction_id) ?? universe.get(txn.pending_transaction_id ?? txn.transaction_id);
+      const existing = universe.get(txn.transaction_id) ?? universe.get(txn.pending_transaction_id ?? "");
       if (existing?.sync?.status === SyncStatus.Removed) return [];
       const overrides = existing?.sync?.details.overrides ?? {};
       const details = buildSyncDetails(txn, item, overrides);
