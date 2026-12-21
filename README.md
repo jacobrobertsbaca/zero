@@ -4,7 +4,7 @@
 
 ## Getting started
 
-> Requires `[node v22+](https://nodejs.org/en)`. For local Supabase, [Docker Desktop](https://docs.docker.com/desktop/).
+> Requires [node v22+](https://nodejs.org/en). For local Supabase, [Docker Desktop](https://docs.docker.com/desktop/).
 
 - Install dependencies: `npm install`
 - Start the project: `npm run dev`
