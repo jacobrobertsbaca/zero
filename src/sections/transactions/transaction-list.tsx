@@ -44,13 +44,18 @@ type Drag = {
 /** Distance from the top or bottom of the viewport within which dragging scrolls the page */
 const SCROLL_EDGE = 80;
 
-/** Places linked transactions directly beneath their parent, when the parent is loaded. */
+/**
+ * Places linked transactions directly beneath their parent, when the parent is loaded.
+ * Each group sits where its first member appears in the sorted rows.
+ */
 const arrange = (rows: Row<Transaction>[]): Row<Transaction>[] => {
   const ids = new Set(rows.map((row) => row.original.id));
-  const isChild = (row: Row<Transaction>) => !!row.original.parent && ids.has(row.original.parent);
-  return rows
-    .filter((row) => !isChild(row))
-    .flatMap((row) => [row, ...rows.filter((child) => isChild(child) && child.original.parent === row.original.id)]);
+  const groupOf = (row: Row<Transaction>) =>
+    row.original.parent && ids.has(row.original.parent) ? row.original.parent : row.original.id;
+  return [...new Set(rows.map(groupOf))].flatMap((group) => [
+    ...rows.filter((row) => row.original.id === group),
+    ...rows.filter((row) => row.original.id !== group && groupOf(row) === group),
+  ]);
 };
 
 const translateY = (el: HTMLElement) => {
@@ -284,7 +289,6 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink }: Trans
               "cursor-pointer rounded-md border-b last:border-b-0 hover:bg-muted/40 focus-visible:bg-muted/40",
               row.original.sync?.status === SyncStatus.Pending &&
                 "bg-primary/5 hover:bg-primary/10 focus-visible:bg-primary/10",
-              row.original.parent && "text-muted-foreground",
               /* No divider between a parent and its linked transactions, so the group reads as one block */
               display[idx + 1]?.original.parent === (row.original.parent ?? row.original.id) && "border-b-0",
               dragging && preview?.parent === row.original.id && "bg-primary/10 hover:bg-primary/10",
