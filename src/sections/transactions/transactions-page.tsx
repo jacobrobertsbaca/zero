@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Loader2, Plus, Sprout, Star } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Loader2, Merge, Plus, Sprout, Star } from "lucide-react";
 import {
   ColumnDef,
   functionalUpdate,
@@ -40,6 +40,7 @@ import { Separator } from "src/components/ui/separator";
 import { cn } from "@/utils";
 import { wrapAsync } from "src/utils/wrap-errors";
 import { uniqBy } from "lodash";
+import { mergeTransactions } from "src/types/transaction/methods";
 
 export function TransactionsTitle({ shimmer, actions }: { shimmer?: boolean; actions?: ReactNode }) {
   return (
@@ -111,6 +112,13 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarTrx, setSidebarTrx] = useState<Transaction>(emptyTransaction);
+  /* While set, clicking a manual transaction opens its merge with this unconfirmed transaction in the sidebar */
+  const [mergeFrom, setMergeFrom] = useState<Transaction>();
+  /* The last transaction merged from, still named while the merge banner animates out */
+  const [shownMerge, setShownMerge] = useState<Transaction>();
+  if (mergeFrom && mergeFrom !== shownMerge) setShownMerge(mergeFrom);
+  /* The unconfirmed transaction that saving the sidebar's merge replaces */
+  const [replacing, setReplacing] = useState<Transaction>();
 
   const {
     transactions,
@@ -225,6 +233,14 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
     [linkTransaction]
   );
 
+  /* Escape stops merging */
+  useEffect(() => {
+    if (!mergeFrom || sidebarOpen) return;
+    const onKeyDown = (evt: KeyboardEvent) => evt.key === "Escape" && setMergeFrom(undefined);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mergeFrom, sidebarOpen]);
+
   const table = useReactTable({
     data,
     columns,
@@ -250,6 +266,8 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
               variant="ghost"
               size="icon"
               onClick={() => {
+                setMergeFrom(undefined);
+                setReplacing(undefined);
                 setSidebarTrx({
                   ...emptyTransaction(),
                   budget: budgets[0]?.id ?? null,
@@ -271,13 +289,24 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
         transaction={sidebarTrx}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
+        merging={replacing}
         onUpdate={async (trx) => {
+          if (replacing) await applyDelete(replacing);
+          setReplacing(undefined);
           await applyPut(trx);
           setSidebarOpen(false);
         }}
         onDelete={async (trx) => {
           await applyDelete(trx);
           setSidebarOpen(false);
+        }}
+        onMerge={(trx) => {
+          setSidebarOpen(false);
+          setMergeFrom(trx);
+        }}
+        onUnmerge={() => {
+          if (replacing) setSidebarTrx(replacing);
+          setReplacing(undefined);
         }}
       />
 
@@ -301,17 +330,39 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
               <TransactionFilterButton filter={filter} setFilter={setFilter} budgets={budgets} />
             </TransactionFilterChips>
           </div>
+          {/* Animates its height in and out, so it doesn't shift the list; the gap above it is part of the animation */}
+          <Collapsible open={!!mergeFrom} className="sticky top-0 z-10 -mt-3 bg-background">
+            <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
+              <div className="pb-1 pt-4">
+                <div className="flex items-center gap-3 rounded-md border border-primary/40 bg-primary/10 p-2 pl-3 text-sm">
+                  <Merge className="size-4 shrink-0 text-primary" />
+                  <span className="min-w-0 flex-1">
+                    Select a transaction to merge <span className="font-semibold">{shownMerge?.name}</span> into
+                  </span>
+                  <Button variant="outline" size="sm" onClick={() => setMergeFrom(undefined)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
           <TransactionList
             table={table}
             budgets={budgets}
             onLink={handleLink}
+            selectable={mergeFrom && ((trx) => !trx.sync)}
             setSidebarTrx={(trx) => {
+              setMergeFrom(undefined);
+              setReplacing(mergeFrom);
+              if (mergeFrom) {
+                setSidebarTrx(mergeTransactions(mergeFrom, trx, budgets));
+                return setSidebarOpen(true);
+              }
               setSidebarTrx({
                 ...trx,
                 ...(budgets && !trx.budget
                   ? {
-                      budget:
-                        budgets.find((b) => datesContains(b.dates, trx.date))?.id ?? budgets[0]?.id ?? null,
+                      budget: budgets.find((b) => datesContains(b.dates, trx.date))?.id ?? budgets[0]?.id ?? null,
                     }
                   : {}),
               });

@@ -18,6 +18,8 @@ type EditActionsProps = React.HTMLAttributes<HTMLDivElement> & {
   state: EditState;
   onStateChanged?: (state: EditState) => void;
   onDelete?: () => void | Promise<void>;
+  /** A dropdown trigger joined to the right of the submit button, making it a split button */
+  submitMenu?: React.ReactNode;
   ButtonProps?: {
     submit?: ButtonProps;
     delete?: ButtonProps;
@@ -25,7 +27,7 @@ type EditActionsProps = React.HTMLAttributes<HTMLDivElement> & {
 };
 
 export const EditActions = (props: EditActionsProps) => {
-  const { dirty, state, onStateChanged, onDelete, ButtonProps, className, ...divProps } = props;
+  const { dirty, state, onStateChanged, onDelete, submitMenu, ButtonProps, className, ...divProps } = props;
   const { submit: submitProps, delete: deleteProps } = ButtonProps ?? {};
   const [deleting, setDeleting] = useState(false);
   const footer = useSidebarFooter();
@@ -72,9 +74,18 @@ export const EditActions = (props: EditActionsProps) => {
               {deleteProps?.children ?? "Delete"}
             </Button>
           )}
-          <SubmitButton size={size} disabled={!dirty} {...submitProps}>
-            {submitProps?.children ?? "Save"}
-          </SubmitButton>
+          <div className="flex max-md:flex-1">
+            <SubmitButton
+              variant="outline"
+              size={size}
+              disabled={!dirty}
+              {...submitProps}
+              className={cn(submitMenu && "rounded-r-none max-md:flex-1", submitProps?.className)}
+            >
+              {submitProps?.children ?? "Save"}
+            </SubmitButton>
+            {submitMenu}
+          </div>
         </>
       )}
     </div>

@@ -2,7 +2,7 @@
 
 import { isEqual } from "lodash";
 import { useCallback, useMemo, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Check, ChevronDown, Loader2 } from "lucide-react";
 import { DateField } from "src/components/form/date-field";
 import { FormMoneyField } from "src/components/form/money-field";
 import { SelectField } from "src/components/form/select-field";
@@ -11,6 +11,12 @@ import { NoteField } from "src/components/form/note-field";
 import { EditActions, EditState } from "src/components/sidebar/edit-actions";
 import { Sidebar } from "src/components/sidebar/sidebar";
 import { Button } from "src/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "src/components/ui/dropdown-menu";
 import { deleteTransaction, putTransaction } from "src/hooks/use-api";
 import { Budget } from "src/types/budget/types";
 import { CategoryType } from "src/types/category/types";
@@ -25,6 +31,7 @@ import { toast } from "sonner";
 import { produce } from "immer";
 import { wrapAsync } from "src/utils/wrap-errors";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "src/utils";
 
 type UndoDeleteButtonProps = {
   toastId: string | number;
@@ -67,6 +74,12 @@ type TransactionSidebarProps = {
   onClose: () => void;
   onUpdate: (trx: Transaction) => void | Promise<void>;
   onDelete: (trx: Transaction) => void | Promise<void>;
+  /** Called to start choosing a transaction to merge the (unconfirmed) transaction into */
+  onMerge: (trx: Transaction) => void;
+  /** The unconfirmed transaction whose merge into another {@link transaction} shows, made by `mergeTransactions` */
+  merging?: Transaction;
+  /** Called to stop showing the merge, going back to confirming {@link merging} as a new transaction */
+  onUnmerge: () => void;
 };
 
 export const TransactionSidebar = ({
@@ -76,6 +89,9 @@ export const TransactionSidebar = ({
   onClose,
   onUpdate,
   onDelete,
+  onMerge,
+  merging,
+  onUnmerge,
 }: TransactionSidebarProps) => {
   const isExisting = !!transaction.id;
   const isPending = transaction.sync?.status === SyncStatus.Pending;
@@ -124,9 +140,12 @@ export const TransactionSidebar = ({
     [budgets]
   );
 
+  /* While a merge shows, the unconfirmed transaction is what's being confirmed, deleted or merged */
+  const unconfirmed = merging ?? transaction;
+
   const handleDelete = useCallback(async () => {
-    await deleteTransaction(transaction);
-    await onDelete(transaction);
+    await deleteTransaction(unconfirmed);
+    await onDelete(unconfirmed);
     const toastId = crypto.randomUUID();
     toast("Transaction deleted", {
       id: toastId,
@@ -134,7 +153,7 @@ export const TransactionSidebar = ({
       action: (
         <UndoDeleteButton
           toastId={toastId}
-          transaction={transaction}
+          transaction={unconfirmed}
           update={async (trx) => {
             const restored = await putTransaction(trx);
             await onUpdate(restored);
@@ -142,7 +161,7 @@ export const TransactionSidebar = ({
         />
       ),
     });
-  }, [transaction, onDelete, onUpdate]);
+  }, [unconfirmed, onDelete, onUpdate]);
 
   return (
     <Sidebar
@@ -228,7 +247,50 @@ export const TransactionSidebar = ({
               dirty={!isEqual(form.values, initialValues)}
               state={EditState.Edit}
               onDelete={isExisting ? handleDelete : undefined}
-              ButtonProps={isPending ? { submit: { children: "Confirm" } } : undefined}
+              ButtonProps={
+                isPending ? { submit: { children: merging ? "Merge" : "Confirm", disabled: false } } : undefined
+              }
+              submitMenu={
+                isPending && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size={mobile ? "default" : "sm"}
+                        className="-ml-px rounded-l-none px-1.5"
+                        aria-label="Confirm options"
+                      >
+                        <ChevronDown />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-72">
+                      {[
+                        {
+                          title: "Confirm as new",
+                          detail: "Add a new transaction to your budget",
+                          checked: !merging,
+                          onSelect: () => merging && onUnmerge(),
+                        },
+                        {
+                          title: "Merge into existing",
+                          detail: "Merge this transaction into one that you've already added",
+                          checked: !!merging,
+                          onSelect: () => onMerge(unconfirmed),
+                        },
+                      ].map((option) => (
+                        <DropdownMenuItem key={option.title} className="items-start" onSelect={option.onSelect}>
+                          <Check className={cn("mt-0.5", !option.checked && "invisible")} />
+                          <div>
+                            <div className="font-medium">{option.title}</div>
+                            <div className="text-xs text-muted-foreground">{option.detail}</div>
+                          </div>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )
+              }
             />
           </>
         );

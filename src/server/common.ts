@@ -556,6 +556,12 @@ export const putTransaction = async (owner: string, trx: Transaction): Promise<T
       draft.sync.status = !draft.budget || !draft.category ? SyncStatus.Pending : SyncStatus.Confirmed;
   });
 
+  /* Sync ids are unique, so an unconfirmed duplicate holding this one is replaced (merged into this transaction) */
+  if (trx.sync) {
+    const duplicate = supabase.from("transactions").delete().eq("owner", owner).eq("sync_id", trx.sync.id);
+    await wrap(duplicate.neq("id", trx.id).eq("sync_status", SyncStatus.Pending));
+  }
+
   /* Write transaction to the database using `put_transaction` rpc */
   await wrap(
     supabase.rpc("put_transaction", {

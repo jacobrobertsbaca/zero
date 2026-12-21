@@ -4,7 +4,11 @@ import dynamic from "next/dynamic";
 import { format } from "date-fns";
 import { useEffect, useRef, useState } from "react";
 import { Card } from "src/components/ui/card";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "src/components/ui/tooltip";
+import { Arrow as TooltipArrow } from "@radix-ui/react-tooltip";
+import { useIsMobile } from "src/hooks/use-mobile";
 import { usePlaidConnections } from "src/hooks/use-api";
+import { moneyFormat } from "src/types/money/methods";
 import type { PlaidConnection } from "src/types/plaid/types";
 import { SyncDetails } from "src/types/transaction/types";
 import { asDate } from "src/types/utils/methods";
@@ -23,12 +27,15 @@ type TransactionSyncDetailsProps = {
 
 type SyncDetailRowProps = {
   label: string;
+  /** Explains the label in a tooltip, shown on hover over its dotted underline (not on mobile, without hover) */
+  hint?: string;
   children: React.ReactNode;
 };
 
 const MARK_CLASS = "block size-4 shrink-0 rounded object-cover border";
 
-const SyncDetailRow = ({ label, children }: SyncDetailRowProps) => {
+const SyncDetailRow = ({ label, hint, children }: SyncDetailRowProps) => {
+  const mobile = useIsMobile();
   const ref = useRef<HTMLDivElement>(null);
   const [fade, setFade] = useState({ left: false, right: false });
 
@@ -56,7 +63,23 @@ const SyncDetailRow = ({ label, children }: SyncDetailRowProps) => {
 
   return (
     <div className="flex h-8 items-center gap-12 px-2">
-      <span className="shrink-0 leading-none text-muted-foreground">{label}</span>
+      {hint && !mobile ? (
+        <TooltipProvider delayDuration={200}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="shrink-0 cursor-help leading-none text-muted-foreground underline decoration-muted-foreground/40 decoration-dotted underline-offset-2">
+                {label}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="left" className="overflow-visible">
+              {hint}
+              <TooltipArrow className="fill-primary" />
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      ) : (
+        <span className="shrink-0 leading-none text-muted-foreground">{label}</span>
+      )}
       <div
         ref={ref}
         className={cn(
@@ -144,7 +167,7 @@ export const TransactionSyncDetails = ({ details, fallbackDate }: TransactionSyn
   rows.push({
     key: "name",
     content: (
-      <SyncDetailRow label="Name">
+      <SyncDetailRow label="Name" hint="As it appears on your bank statement">
         <span>{details.original_name}</span>
       </SyncDetailRow>
     ),
@@ -194,10 +217,11 @@ export const TransactionSyncDetails = ({ details, fallbackDate }: TransactionSyn
   });
 
   rows.push({
-    key: "status",
+    key: "amount",
     content: (
-      <SyncDetailRow label="Status">
-        <span>{formatStatus(details.status)}</span>
+      <SyncDetailRow label="Amount">
+        <span className="tabular-nums">{moneyFormat(details.amount, { keepZero: true })}</span>
+        <span className="text-xs text-muted-foreground">{formatStatus(details.status)}</span>
       </SyncDetailRow>
     ),
   });

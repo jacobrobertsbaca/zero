@@ -10,6 +10,21 @@ export const isIncome = (trx: Transaction, budgets: readonly Budget[] | undefine
   CategoryType.Income;
 
 /**
+ * The manual transaction {@link manual} merged with the unconfirmed transaction {@link synced} that duplicates it: it
+ * keeps its own fields and takes over the sync data, still unconfirmed until saved. Its amount follows the sync, so
+ * future syncs update it, while its name stays. Saving it replaces {@link synced}, since sync ids are unique.
+ */
+export const mergeTransactions = (
+  synced: Transaction,
+  manual: Transaction,
+  budgets: readonly Budget[] | undefined
+): Transaction => {
+  const sync = synced.sync!;
+  const amount = isIncome(manual, budgets) ? moneyFactor(sync.details.amount, -1) : sync.details.amount;
+  return { ...manual, amount, sync: { ...sync, details: { ...sync.details, overrides: { name: true } } } };
+};
+
+/**
  * Returns the amount {@link child} contributes to the linked amount of a parent.
  * Amounts are signed relative to their category (income is positive when earned, other categories are positive when
  * spent), so a child contributes with the opposite sign when exactly one of the two is income.

@@ -21,6 +21,8 @@ export type TransactionListProps = {
   setSidebarTrx: (trx: Transaction) => void;
   /** Called when a transaction is dragged under another to link it, or out from its parent to unlink it. */
   onLink: (trx: Transaction, parentId: string | null) => void;
+  /** When set, only the transactions it accepts can be clicked (the rest are grayed out), and dragging is off */
+  selectable?: (trx: Transaction) => boolean;
 };
 
 type Link = { id: string; parent: string | null };
@@ -63,7 +65,7 @@ const translateY = (el: HTMLElement) => {
   return transform === "none" ? 0 : new DOMMatrix(transform).m42;
 };
 
-export const TransactionList = ({ table, budgets, setSidebarTrx, onLink }: TransactionListProps) => {
+export const TransactionList = ({ table, budgets, setSidebarTrx, onLink, selectable }: TransactionListProps) => {
   const { rows } = table.getRowModel();
   const [preview, setPreview] = useState<Link>();
   const [dragging, setDragging] = useState<string>();
@@ -210,7 +212,7 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink }: Trans
   };
 
   const onPointerDown = (evt: ReactPointerEvent<HTMLTableRowElement>, trx: Transaction) => {
-    if (evt.pointerType !== "mouse" || evt.button !== 0 || drag.current) return;
+    if (evt.pointerType !== "mouse" || evt.button !== 0 || drag.current || selectable) return;
     const rect = evt.currentTarget.getBoundingClientRect();
     drag.current = {
       trx,
@@ -293,7 +295,8 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink }: Trans
               display[idx + 1]?.original.parent === (row.original.parent ?? row.original.id) && "border-b-0",
               dragging && preview?.parent === row.original.id && "bg-primary/10 hover:bg-primary/10",
               /* The dragged row stays in place, dimmed, while a ghost copy follows the pointer */
-              dragging === row.original.id && "opacity-40"
+              dragging === row.original.id && "opacity-40",
+              selectable && !selectable(row.original) && "pointer-events-none opacity-40"
             )}
           >
             {renderCells(row)}
