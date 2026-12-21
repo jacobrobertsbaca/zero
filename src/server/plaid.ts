@@ -809,7 +809,7 @@ export const syncTransactions = async (itemId: string): Promise<void> => {
     }),
     ...removed.flatMap((txn) => {
       const existing = universe.get(txn.transaction_id);
-      if (!existing) return [];
+      if (!existing || existing.sync?.status === SyncStatus.Removed) return [];
 
       if (existing.sync?.status === SyncStatus.Pending) return deleteTransaction(item.owner, existing.id);
       if (!existing.sync) return;
