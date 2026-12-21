@@ -644,8 +644,16 @@ const fetchPlaidUpdates = async (accessToken: string, cursor?: string | null) =>
     upserts.set(txn.pending_transaction_id ?? txn.transaction_id, txn);
   }
 
+  /**
+   * The first sync only should include recent transactions.
+   * Sometimes Plaid will return a large number of transactions on the first sync
+   * if we don't do this.
+   */
+  const today = asDateString(new Date(), -1);
   return {
-    upserted: [...upserts.values()],
+    upserted: [...upserts.values()].filter(
+      (txn) => cursor || (txn.authorized_date || txn.date).replaceAll("-", "") >= today
+    ),
     removed: removed.filter((txn) => !pendingIds.has(txn.transaction_id)),
     cursor: nextCursor,
   };
