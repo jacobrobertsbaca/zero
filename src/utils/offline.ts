@@ -15,8 +15,8 @@ import {
 
 /*
  * Offline support, client side. Reads come from an SWR cache persisted to localStorage; writes made while offline are
- * queued in an outbox (also in localStorage) and replayed in order once the connection returns. Records created
- * offline get a temporary `local-` id, which is swapped for the server's id when the create is replayed.
+ * queued in an outbox (also in localStorage) and replayed in order once the connection returns. Ids are chosen on the
+ * device, so replaying a create (e.g. after the page closed mid-request) updates the record instead of duplicating it.
  */
 
 const ACTIONS = {
@@ -33,18 +33,14 @@ const ACTIONS = {
 type Actions = typeof ACTIONS;
 type ActionName = keyof Actions;
 type Op = { name: ActionName; args: unknown[] };
-
-/** Queued writes, plus the server ids assigned to records that were created offline. */
-type Outbox = { ops: Op[]; ids: Record<string, string> };
+type Outbox = { ops: Op[] };
 
 const OUTBOX_KEY = "zero:outbox";
 const CACHE_KEY = "zero:cache";
-const LOCAL_ID = /local-[0-9a-f-]{36}/g;
 
 const isBrowser = typeof window !== "undefined";
 const isOffline = () => isBrowser && !navigator.onLine;
 const isNetworkError = (err: unknown) => isOffline() || err instanceof TypeError;
-const isRecord = (value: unknown): value is { id: unknown } => typeof value === "object" && value !== null && "id" in value;
 
 const load = <T>(key: string, fallback: T): T => {
   try {
@@ -66,7 +62,7 @@ const save = (key: string, value: unknown) => {
  * Outbox                                                                                                            *
  * ================================================================================================================= */
 
-let outbox: Outbox = load(OUTBOX_KEY, { ops: [], ids: {} });
+let outbox: Outbox = load(OUTBOX_KEY, { ops: [] });
 const listeners = new Set<() => void>();
 
 const setOutbox = (next: Outbox) => {
@@ -98,13 +94,7 @@ const subscribeOnline = (listener: () => void) => {
 /** Whether the browser is online. */
 export const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
 
-/** A temporary id for a record created offline. */
-export const localId = () => `local-${crypto.randomUUID()}`;
-
-/**
- * Runs a server action, or, when offline (or earlier changes are still queued), queues it and returns {@link optimistic}.
- * If the action creates a record (its last argument has an empty id), the queued copy takes the optimistic result's id.
- */
+/** Runs a server action, or, when offline (or earlier changes are still queued), queues it and returns {@link optimistic}. */
 export async function runOrQueue<N extends ActionName>(
   name: N,
   args: Parameters<Actions[N]>,
@@ -120,10 +110,7 @@ export async function runOrQueue<N extends ActionName>(
   }
 
   const result = optimistic();
-  const queued: unknown[] = [...args];
-  const record = queued[queued.length - 1];
-  if (isRecord(record) && record.id === "" && isRecord(result)) queued[queued.length - 1] = { ...record, id: result.id };
-  setOutbox({ ...outbox, ops: [...outbox.ops, { name, args: queued }] });
+  setOutbox({ ops: [...outbox.ops, { name, args }] });
   void sync();
   return result;
 }
@@ -211,25 +198,15 @@ export const flush = () => (flushing ??= replay().finally(() => (flushing = unde
 async function replay() {
   while (outbox.ops.length > 0 && !isOffline()) {
     const op = outbox.ops[0];
-    const ids = { ...outbox.ids };
-    const args = JSON.parse(JSON.stringify(op.args).replace(LOCAL_ID, (id) => ids[id] ?? id));
-
-    /* A put whose record still has an unmapped local id is a create: send an empty id and remember the real one */
-    const record = args[args.length - 1];
-    const created = op.name.startsWith("put") && isRecord(record) && String(record.id).startsWith("local-");
-    const tempId = created ? String(record.id) : undefined;
-    if (created) record.id = "";
-
     try {
-      const result = await (ACTIONS[op.name] as (...args: unknown[]) => Promise<unknown>)(...args);
-      if (tempId && isRecord(result)) ids[tempId] = String(result.id);
+      await (ACTIONS[op.name] as (...args: unknown[]) => Promise<unknown>)(...op.args);
     } catch (err: any) {
       if (isNetworkError(err)) break;
       console.error(err);
       toast.error(`Couldn't sync a change made offline: ${err?.message ?? "Unknown error"}`);
     }
 
-    setOutbox({ ops: outbox.ops.slice(1), ids });
+    setOutbox({ ops: outbox.ops.slice(1) });
   }
 
 }
@@ -328,7 +305,7 @@ export function startOfflineSync(mutate: ScopedMutator, refresh: () => void) {
 
 /** Removes all offline data, including unsynced changes, from this device (e.g. on sign out). */
 export async function clearOfflineData() {
-  setOutbox({ ops: [], ids: {} });
+  setOutbox({ ops: [] });
   live.clear();
   stored.clear();
   localStorage.removeItem(CACHE_KEY);

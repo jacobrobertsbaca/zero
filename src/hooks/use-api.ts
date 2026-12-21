@@ -10,7 +10,7 @@ import { Transaction, TransactionPage, TransactionQuery } from "src/types/transa
 import useSWRInfinite from "swr/infinite";
 import { isEqual } from "lodash";
 import { toast } from "sonner";
-import { localId, mutateCache, runOrQueue, useOnSync, usePendingChanges } from "src/utils/offline";
+import { mutateCache, runOrQueue, useOnSync, usePendingChanges } from "src/utils/offline";
 
 /* ================================================================================================================= *
  * Cache Keys                                                                                                        *
@@ -62,7 +62,10 @@ export const useLiveBudgets = (server: readonly Budget[], complete: boolean): re
  * ================================================================================================================= *
  * These wrap the server actions so they also work offline: while offline, changes are queued and an optimistic   *
  * result is returned (and applied to the local budgets cache). See src/utils/offline.ts.                             *
+ * New records (empty id) get their id here: the server creates records with ids it hasn't seen.                      *
  * ================================================================================================================= */
+
+const withId = <T extends { id: string }>(record: T): T => (record.id ? record : { ...record, id: crypto.randomUUID() });
 
 const updateBudgets = (update: (budgets: Draft<Budget>[]) => void) =>
   mutateCache<readonly Budget[]>(BudgetsKey, (budgets?: readonly Budget[]) => budgets && produce(budgets, update), { revalidate: false });
@@ -84,24 +87,27 @@ const remove = <T extends { id: string }>(items: Draft<T>[], id: string) => {
   if (index >= 0) items.splice(index, 1);
 };
 
-export const putBudget = (budget: Omit<Budget, "categories">) =>
-  runOrQueue("putBudget", [budget], () => {
-    const saved: Budget = { categories: [], ...budget, id: budget.id || localId() };
+export const putBudget = (budget: Omit<Budget, "categories">) => {
+  budget = withId(budget);
+  return runOrQueue("putBudget", [budget], () => {
+    const saved: Budget = { categories: [], ...budget };
     updateBudgets((budgets) => upsert(budgets, saved));
     return saved;
   });
+};
 
 export const deleteBudget = (budget: Budget) =>
   runOrQueue("deleteBudget", [budget], () => {
     updateBudgets((budgets) => remove(budgets, budget.id));
   });
 
-export const putCategory = (budgetId: string, category: Category) =>
-  runOrQueue("putCategory", [budgetId, category], () => {
-    const saved: Category = { ...category, id: category.id || localId() };
-    updateCategories(budgetId, (categories) => upsert(categories, saved));
-    return saved;
+export const putCategory = (budgetId: string, category: Category) => {
+  category = withId(category);
+  return runOrQueue("putCategory", [budgetId, category], () => {
+    updateCategories(budgetId, (categories) => upsert(categories, category));
+    return category;
   });
+};
 
 export const deleteCategory = (budgetId: string, categoryId: string) =>
   runOrQueue("deleteCategory", [budgetId, categoryId], () => {
@@ -115,8 +121,10 @@ export const reorderCategories = (budgetId: string, categoryIds: string[]) =>
     });
   });
 
-export const putTransaction = (transaction: Transaction) =>
-  runOrQueue("putTransaction", [transaction], () => ({ ...transaction, id: transaction.id || localId() }));
+export const putTransaction = (transaction: Transaction) => {
+  transaction = withId(transaction);
+  return runOrQueue("putTransaction", [transaction], () => transaction);
+};
 
 export const linkTransaction = (transaction: Transaction, parentId: string | null) =>
   runOrQueue("linkTransaction", [transaction, parentId], () => ({ ...transaction, parent: parentId }));

@@ -282,14 +282,24 @@ export const listBudgets = async (owner: string): Promise<Budget[]> => {
 };
 
 /**
+ * Whether a record with {@link id} exists. Ids are chosen by the client, so a put with a new id is a create and one
+ * with an existing id is an update. Throws if the id belongs to someone else (the `put_*` functions upsert by id alone).
+ */
+const exists = async (table: "budgets" | "categories" | "transactions", owner: string, id: string) => {
+  const rows = await wrap(supabase.from(table).select("owner").eq("id", id));
+  if (rows.length > 0 && rows[0].owner !== owner) throw new NotFound();
+  return rows.length > 0;
+};
+
+/**
  * Upserts a budget owned by {@link owner} into the database. Returns the budget as it exists on the database after modification.
  * @param owner The owner of the existing or created budget.
- * @param budget A budget. If `id` is empty, a new budget will be created.
+ * @param budget A budget. If no budget with its `id` exists, it is created.
  */
 export const putBudget = async (owner: string, budget: Omit<Budget, "categories">): Promise<Budget> => {
   /* Get existing budget dates from database and ensure this user owns it. */
   let existing: Budget | undefined = undefined;
-  if (budget.id) {
+  if (await exists("budgets", owner, budget.id)) {
     const budgets = await getBudgets(owner, budget.id);
     if (budgets.length === 0) throw new NotFound("No such budget exists!");
     existing = budgets[0];
@@ -304,7 +314,7 @@ export const putBudget = async (owner: string, budget: Omit<Budget, "categories"
         supabase
           .from("budgets")
           .upsert({
-            id: budget.id || crypto.randomUUID(),
+            id: budget.id,
             owner,
             name: budget.name,
             begin_date: budget.dates.begin,
@@ -369,7 +379,7 @@ export const putBudget = async (owner: string, budget: Omit<Budget, "categories"
  * Upserts a category belonged to a budget with id `bid` owned by user id `owner` into the database.
  * @param owner The owner of the category.
  * @param bid The id of the containing budget.
- * @param category The category to upsert.
+ * @param category The category to upsert. If no category with its `id` exists, it is created.
  */
 export const putCategory = async (owner: string, bid: string, category: Category): Promise<Category> => {
   /* Verify that a budget with this id exists and is owned by owner */
@@ -377,8 +387,8 @@ export const putCategory = async (owner: string, bid: string, category: Category
   if (budget.length === 0) throw new NotFound("No such budget exists!");
 
   /* If modifying an existing category, verify that category exists in this budget and is owned by this user.
-   * Otherwise give the category a fresh id and append it to the end of the list. */
-  if (category.id) {
+   * Otherwise append it to the end of the list. */
+  if (await exists("categories", owner, category.id)) {
     const existing = await wrap(
       supabase.from("categories").select("id").eq("owner", owner).eq("budget", bid).eq("id", category.id)
     );
@@ -394,7 +404,6 @@ export const putCategory = async (owner: string, bid: string, category: Category
         .limit(1)
     );
     category = produce(category, (draft) => {
-      draft.id = crypto.randomUUID();
       draft.order = (last[0]?.sort_order ?? -1) + 1;
     });
   }
@@ -510,6 +519,9 @@ export const getBudgetTimeline = async (owner: string, budgetId: string): Promis
   return buildBudgetTimeline(data.begin, data.end, data.entries, asOf);
 };
 
+/**
+ * Upserts a transaction owned by {@link owner}. If no transaction with its `id` exists, it is created.
+ */
 export const putTransaction = async (owner: string, trx: Transaction): Promise<Transaction> => {
   /* Verify that budget and category exist and are owned by this user, if they exist */
   if (trx.budget) {
@@ -523,16 +535,8 @@ export const putTransaction = async (owner: string, trx: Transaction): Promise<T
     if (category.length === 0) throw new NotFound("Category associated with transaction doesn't exist!");
   }
 
-  /* If modifying an existing transaction, verify that transaction exists and is owned by this user.
-   * Otherwise give the transaction a fresh id */
-  if (trx.id) {
-    const existing = await wrap(supabase.from("transactions").select("id").eq("owner", owner).eq("id", trx.id));
-    if (existing.length === 0) throw new NotFound("No such transaction exists!");
-  } else {
-    trx = produce(trx, (draft) => {
-      draft.id = crypto.randomUUID();
-    });
-  }
+  /* Ensure an existing transaction with this id isn't someone else's */
+  await exists("transactions", owner, trx.id);
 
   /* Set metadata */
   trx = produce(trx, (draft) => {

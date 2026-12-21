@@ -796,7 +796,7 @@ export const syncTransactions = async (itemId: string): Promise<void> => {
       })();
 
       return putTransaction(item.owner, {
-        id: existing?.id ?? "",
+        id: existing?.id ?? crypto.randomUUID(),
         budget: existing?.budget ?? null,
         category: existing?.category ?? null,
         date: existing?.date ?? (txn.authorized_date || txn.date).replaceAll("-", ""),
