@@ -21,6 +21,17 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   if (event.data === "precache") event.waitUntil(precache());
+  /* Before the app reloads into a new build: store the new version of the page first, so the reload doesn't serve the old */
+  if (event.data?.refresh) {
+    const path = event.data.refresh;
+    event.waitUntil(
+      caches
+        .open(CACHE)
+        .then(async (cache) => store(cache, path, await fetch(path)))
+        .catch(() => {})
+        .finally(() => event.ports[0]?.postMessage("done"))
+    );
+  }
 });
 
 self.addEventListener("fetch", (event) => {
@@ -36,8 +47,8 @@ self.addEventListener("fetch", (event) => {
 /** Serves the cached page instantly while updating it in the background; without a cached copy, uses the network. */
 async function page(event, path) {
   const cache = await caches.open(CACHE);
-  const update = fetch(event.request).then(async (res) => {
-    if (res.ok && !res.redirected) await cache.put(path, res.clone());
+  const update = fetch(event.request).then((res) => {
+    event.waitUntil(store(cache, path, res.clone()).catch(() => {}));
     return res;
   });
 
@@ -90,38 +101,33 @@ async function sibling(cache, path) {
   return undefined;
 }
 
-/** Caches the main pages (plus pages they link to, e.g. each budget) and their assets, so they open offline unvisited. */
+/**
+ * Caches a page together with every build asset it references. The page is only stored once its assets are, so a
+ * cached page never points at chunks that are missing offline (e.g. after a deploy replaced them).
+ */
+async function store(cache, path, res) {
+  if (!res.ok || res.redirected) return undefined;
+  const html = await res.text();
+  const assets = [...new Set(html.match(/\/_next\/static\/[^"'\s\\)]+/g) ?? [])];
+  await Promise.all(assets.map(async (asset) => (await cache.match(asset)) || cache.add(asset)));
+  const headers = { "Content-Type": res.headers.get("Content-Type") ?? "text/html" };
+  await cache.put(path, new Response(html, { headers }));
+  return html;
+}
+
+/** Refreshes the main pages (plus pages they link to, e.g. each budget) and their assets, so they open offline unvisited. */
 async function precache() {
   const cache = await caches.open(CACHE);
   const queue = PAGES.map((path) => ({ path, follow: true }));
-  const assets = new Set();
 
   while (queue.length) {
     const { path, follow } = queue.shift();
-    let html;
-    try {
-      const hit = await cache.match(path);
-      if (hit) html = await hit.text();
-      else {
-        const res = await fetch(path);
-        if (!res.ok || res.redirected) continue;
-        await cache.put(path, res.clone());
-        html = await res.text();
-      }
-    } catch {
-      continue;
-    }
-
-    for (const asset of html.match(/\/_next\/static\/[^"'\s\\)]+/g) ?? []) assets.add(asset);
-    if (follow) {
-      for (const [, child] of html.matchAll(new RegExp(`href="(${path}/[^"/?#]+)"`, "g")))
-        queue.push({ path: child, follow: false });
-    }
+    const html = await fetch(path)
+      .then((res) => store(cache, path, res))
+      .catch(() => undefined)
+      .then(async (fresh) => fresh ?? (await cache.match(path))?.text());
+    if (!html || !follow) continue;
+    for (const [, child] of html.matchAll(new RegExp(`href="(${path}/[^"/?#]+)"`, "g")))
+      queue.push({ path: child, follow: false });
   }
-
-  await Promise.all(
-    [...assets].map(async (asset) => {
-      if (!(await cache.match(asset))) await cache.add(asset).catch(() => {});
-    })
-  );
 }

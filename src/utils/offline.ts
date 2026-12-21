@@ -155,8 +155,8 @@ const retryLater = () => {
 
 /**
  * Runs {@link fn} if this page is from the same build as the server. If it's from an older build (e.g. served from the
- * cache before a deploy), its requests can't be trusted to finish, so it reloads instead, once no form is open (the
- * service worker will have cached the new build by then). Returns `false` if that couldn't happen yet.
+ * cache before a deploy), its requests can't be trusted to finish, so it reloads instead, once no form is open.
+ * Returns `false` if that couldn't happen yet.
  */
 async function ifCurrentBuild(fn: () => unknown): Promise<boolean> {
   const build = await serverBuild();
@@ -169,10 +169,22 @@ async function ifCurrentBuild(fn: () => unknown): Promise<boolean> {
   /* Guard against rapid reload loops, should the cache still have served the old build */
   if (Date.now() - Number(sessionStorage.getItem("zero:reloaded-at")) < 10_000) return false;
   await whenNoFormsOpen();
+  await refreshCachedPage();
   sessionStorage.setItem("zero:reloaded-at", String(Date.now()));
   window.location.reload();
   return true;
 }
+
+/** Has the service worker cache the latest version of this page (and its assets), so that reloading shows it. */
+const refreshCachedPage = () =>
+  new Promise<void>((resolve) => {
+    const worker = navigator.serviceWorker?.controller;
+    if (!worker) return resolve();
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => resolve();
+    worker.postMessage({ refresh: window.location.pathname }, [channel.port2]);
+    setTimeout(resolve, 10_000);
+  });
 
 /** Syncs queued changes, then refreshes data from the server. */
 export async function sync() {
