@@ -720,6 +720,7 @@ export const syncTransactions = async (itemId: string): Promise<void> => {
         lastModified: existing?.lastModified ?? "",
         starred: existing?.starred ?? false,
         note: existing?.note ?? "",
+        parent: existing?.parent ?? null,
         sync: {
           id: txn.transaction_id,
           status: existing?.sync?.status ?? SyncStatus.Pending,

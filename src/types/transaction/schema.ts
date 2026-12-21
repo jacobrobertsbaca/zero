@@ -53,6 +53,8 @@ export const TransactionSchema = z.object({
   starred: z.boolean(),
   note: z.string().trim().max(1000),
   sync: TransactionSyncSchema.optional(),
+  parent: z.string().nullable(),
+  linkedAmount: MoneySchema.optional(),
 });
 
 export const TransactionCursorSchema = TransactionSchema.extend({

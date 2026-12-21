@@ -6,7 +6,8 @@ import { supabase } from "src/utils/supabase/server";
 import { PostgrestFilterBuilder, PostgrestTransformBuilder } from "@supabase/postgrest-js";
 import { HttpError, NotFound } from "./errors";
 import { Category, CategoryType, Period, Recurrence, RecurrenceType, RolloverMode } from "src/types/category/types";
-import { defaultCurrency } from "src/types/money/methods";
+import { defaultCurrency, moneyFactor, moneySum } from "src/types/money/methods";
+import { linkedContribution } from "src/types/transaction/methods";
 import { categoryNominal, onCategoryNominal, onRecurrence, periodCompare } from "src/types/category/methods";
 import { isEqual } from "lodash";
 import { Draft, produce } from "immer";
@@ -61,7 +62,8 @@ const BUDGET_QUERY = `
 
 const TRANSACTION_QUERY = `
   id, category, category_name, budget, budget_name, date, amount, name, last_modified, starred, note,
-  sync_id, sync_status, sync_details
+  sync_id, sync_status, sync_details, parent, categories ( type ),
+  children:transactions!parent ( amount, categories ( type ) )
 ` as const;
 
 const retrieveBudgets = async (owner: string, id?: string) => {
@@ -91,7 +93,10 @@ type ReadTransactionRow = Awaited<ReturnType<typeof retrieveTransactions>>[0];
 type WriteBudgetRow = Omit<ReadBudgetRow, "categories"> & { owner: any };
 type WriteCategoryRow = Omit<ReadCategoryRow, "periods"> & { owner: any; budget: any };
 type WritePeriodRow = ReadPeriodRow & { owner: any; budget: any; category: any };
-type WriteTransactionRow = Omit<ReadTransactionRow, "category_name" | "budget_name"> & { owner: any };
+type WriteTransactionRow = Omit<
+  ReadTransactionRow,
+  "category_name" | "budget_name" | "parent" | "children" | "categories"
+> & { owner: any };
 
 const parsePeriod = (row: ReadPeriodRow): Period => ({
   dates: {
@@ -142,6 +147,10 @@ const parseBudget = (row: ReadBudgetRow): Budget => ({
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)),
 });
 
+/** Embedded many-to-one `categories ( type )` is an object at runtime, though inferred as an array without DB types */
+const isIncomeCategory = (category: unknown) =>
+  (category as { type: CategoryType } | null)?.type === CategoryType.Income;
+
 const parseTransaction = (row: ReadTransactionRow): Transaction => ({
   id: row.id,
   budget: row.budget,
@@ -158,6 +167,18 @@ const parseTransaction = (row: ReadTransactionRow): Transaction => ({
         status: row.sync_status as SyncStatus,
         details: row.sync_details as SyncDetails,
       }
+    : undefined,
+  parent: row.parent,
+  linkedAmount: row.children.length
+    ? moneySum(
+        ...row.children.map((child) =>
+          linkedContribution(
+            { amount: child.amount, currency: defaultCurrency },
+            isIncomeCategory(child.categories),
+            isIncomeCategory(row.categories)
+          )
+        )
+      )
     : undefined,
 });
 
@@ -530,6 +551,52 @@ export const putTransaction = async (owner: string, trx: Transaction): Promise<T
   return trx;
 };
 
+/**
+ * Links {@link trx} under the transaction {@link parentId}, or unlinks it if `null`.
+ * {@link trx} is also saved, so passing a previous snapshot restores it (used for undo).
+ * Linking a pending transaction confirms it with the parent's budget and category.
+ */
+export const linkTransaction = async (
+  owner: string,
+  trx: Transaction,
+  parentId: string | null
+): Promise<Transaction> => {
+  if (parentId) {
+    const parents = await wrap(
+      supabase
+        .from("transactions")
+        .select("id, budget, category, parent, sync_status")
+        .eq("owner", owner)
+        .eq("id", parentId)
+    );
+    const parent = parents[0];
+    if (!parent || parent.id === trx.id || parent.parent || parent.sync_status !== SyncStatus.Confirmed)
+      throw new HttpError(400, "Transactions can only be linked under a confirmed, unlinked transaction");
+
+    const children = await wrap(supabase.from("transactions").select("id").eq("owner", owner).eq("parent", trx.id));
+    if (children.length > 0) throw new HttpError(400, "Transactions with linked transactions can't be linked");
+
+    if (trx.sync?.status === SyncStatus.Pending) {
+      const categories = await wrap(
+        supabase.from("categories").select("type").eq("owner", owner).eq("id", parent.category)
+      );
+      const income = categories[0]?.type === CategoryType.Income;
+      trx = produce(trx, (draft) => {
+        draft.budget = parent.budget;
+        draft.category = parent.category;
+        if (!draft.sync!.details.overrides.amount)
+          draft.amount = income ? moneyFactor(draft.sync!.details.amount, -1) : draft.sync!.details.amount;
+      });
+    }
+  }
+
+  trx = await putTransaction(owner, trx);
+  await wrap(supabase.from("transactions").update({ parent: parentId }).eq("owner", owner).eq("id", trx.id));
+  return produce(trx, (draft) => {
+    draft.parent = parentId;
+  });
+};
+
 export const getTransactionsBySyncIds = async (owner: string, syncIds: string[]): Promise<Map<string, Transaction>> => {
   if (syncIds.length === 0) return new Map();
   const { data, error } = await supabase
@@ -542,6 +609,10 @@ export const getTransactionsBySyncIds = async (owner: string, syncIds: string[])
 };
 
 export const deleteTransaction = async (owner: string, tid: string): Promise<void> => {
+  /* Unlink the transaction from its parent and children, since synced transactions are only marked as removed */
+  await wrap(
+    supabase.from("transactions").update({ parent: null }).eq("owner", owner).or(`id.eq.${tid},parent.eq.${tid}`)
+  );
   await wrap(
     supabase.rpc("delete_transaction", {
       transaction_id: tid,
@@ -733,7 +804,23 @@ const getTrxRowsAsync = async (
   query.limit(limit + 1);
   const rows = await wrap(query); // Rows we received from server
   const clientRows = rows.slice(0, limit); // Rows we'll send back to client
-  return [clientRows.map(parseTransaction), rows.length <= limit ? undefined : getTrxCursor(clientRows)];
+
+  /* Include children of matched parents and parents of matched children, even if they don't match the query themselves */
+  const ids = new Set(clientRows.map((row) => row.id));
+  const parentIds = clientRows.filter((row) => row.children.length > 0).map((row) => row.id);
+  const childParentIds = clientRows.flatMap((row) => (row.parent && !ids.has(row.parent) ? [row.parent] : []));
+  const filters = [
+    parentIds.length && `parent.in.(${parentIds.join(",")})`,
+    childParentIds.length && `id.in.(${childParentIds.join(",")})`,
+  ].filter(Boolean);
+  const linked = filters.length
+    ? await wrap(supabase.from("transactions").select(TRANSACTION_QUERY).eq("owner", owner).or(filters.join(",")))
+    : [];
+
+  return [
+    [...clientRows, ...linked.filter((row) => !ids.has(row.id))].map(parseTransaction),
+    rows.length <= limit ? undefined : getTrxCursor(clientRows),
+  ];
 };
 
 export const searchTransactions = async (

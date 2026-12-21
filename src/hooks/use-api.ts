@@ -4,11 +4,13 @@ import { useCallback, useMemo } from "react";
 import {
   listBudgets,
   getPlaidConnections,
+  linkTransaction as linkTransactionAction,
   putTransaction as putTransactionAction,
   searchTransactions,
 } from "src/server/actions";
 import type { Budget } from "src/types/budget/types";
 import type { PlaidConnections } from "src/types/plaid/types";
+import { linkedAmountAfter } from "src/types/transaction/methods";
 import { Transaction, TransactionPage, TransactionQuery } from "src/types/transaction/types";
 import useSWRInfinite from "swr/infinite";
 import { isEqual } from "lodash";
@@ -104,6 +106,7 @@ const mutateTransactions = (
 
 export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: TransactionPage[]) => {
   const { mutate: invalidate } = useSWRConfig();
+  const { budgets } = useBudgets();
 
   /** Every page key has the format: [TAG, CURSOR, QUERY_MODEL] */
   const { data, isValidating, isLoading, setSize, mutate, error } = useSWRInfinite(
@@ -163,10 +166,34 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
   /** Apply a saved transaction to the local SWR cache (server write already happened). */
   const applyPut = useCallback(
     async (transaction: Transaction) => {
-      await mutate((cache) => mutateTransactions(cache, transaction.id, transaction), { revalidate: false });
+      await mutate((cache) => mutateTransactions(cache, transaction.id, transaction), {
+        revalidate: !!transaction.parent,
+      });
       await invalidateQueries(transaction.budget ?? undefined);
     },
     [mutate, invalidateQueries]
+  );
+
+  /** Optimistically links a transaction under {@link parentId} (or unlinks if `null`) and persists it. */
+  const linkTransaction = useCallback(
+    async (transaction: Transaction, parentId: string | null) => {
+      await mutate(
+        linkTransactionAction(transaction, parentId).then(() => undefined),
+        {
+          optimisticData: (cache) =>
+            produce(cache!, (draft) => {
+              for (const trx of draft.flatMap((page) => page.transactions)) {
+                trx.linkedAmount = linkedAmountAfter(trx, transaction, transaction.parent, parentId, budgets);
+                if (trx.id === transaction.id) trx.parent = parentId;
+              }
+            }),
+          populateCache: false,
+          revalidate: true,
+        }
+      );
+      await invalidateQueries();
+    },
+    [mutate, invalidateQueries, budgets]
   );
 
   /** Optimistically stars a transaction and persists via server action. */
@@ -195,7 +222,9 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
   /** Apply a deleted transaction to the local SWR cache (server write already happened). */
   const applyDelete = useCallback(
     async (transaction: Transaction) => {
-      await mutate((cache) => mutateTransactions(cache, transaction.id, () => undefined), { revalidate: false });
+      await mutate((cache) => mutateTransactions(cache, transaction.id, () => undefined), {
+        revalidate: !!(transaction.parent || transaction.linkedAmount),
+      });
       await invalidateQueries(transaction.budget ?? undefined);
     },
     [mutate, invalidateQueries]
@@ -219,6 +248,9 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
 
     /** Optimistically stars a transaction */
     starTransaction,
+
+    /** Optimistically links or unlinks a transaction */
+    linkTransaction,
 
     /** Apply a deleted transaction to the cache */
     applyDelete,

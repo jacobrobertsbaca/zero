@@ -100,6 +100,12 @@ export type Transaction = Immutable<{
 
   /** Sync metadata, present when this row originated from an external sync. */
   sync?: TransactionSync;
+
+  /** The ID of the transaction this transaction is linked under, if any. */
+  parent: string | null;
+
+  /** Sum of the amounts of transactions linked under this one. Present only when it has linked transactions. */
+  linkedAmount?: Money;
 }>;
 
 export type TransactionCursor = Immutable<

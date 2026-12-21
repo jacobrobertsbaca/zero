@@ -32,12 +32,14 @@ import {
 } from "src/sections/transactions/transactions-query";
 import { Budget } from "src/types/budget/types";
 import { Category } from "src/types/category/types";
-import { moneyFormat, moneyZero } from "src/types/money/methods";
+import { moneyFormat, moneySum, moneyZero } from "src/types/money/methods";
 import { Money } from "src/types/money/types";
 import { SyncStatus, Transaction, TransactionPage, TransactionQuery } from "src/types/transaction/types";
 import { asDateString, dateFormatShort, datesContains } from "src/types/utils/methods";
 import { Separator } from "src/components/ui/separator";
 import { cn } from "@/utils";
+import { wrapAsync } from "src/utils/wrap-errors";
+import { uniqBy } from "lodash";
 
 export function TransactionsTitle({ shimmer, actions }: { shimmer?: boolean; actions?: ReactNode }) {
   return (
@@ -93,6 +95,7 @@ const emptyTransaction = (): Transaction => ({
   starred: false,
   note: "",
   sync: undefined,
+  parent: null,
 });
 
 const getBudget = (row: Row<Transaction>, budgets: readonly Budget[] | undefined): Budget | undefined =>
@@ -115,6 +118,7 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
     applyPut,
     applyDelete,
     starTransaction,
+    linkTransaction,
     fetchMore,
     isLoading,
     isValidating,
@@ -125,7 +129,7 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
       {
         id: "star",
         cell: ({ row }) =>
-          row.original.sync?.status === SyncStatus.Pending ? (
+          row.original.parent ? null : row.original.sync?.status === SyncStatus.Pending ? (
             <span className="inline-flex items-center justify-center align-middle">
               <Sprout className="size-3.5 fill-primary text-primary" />
             </span>
@@ -159,7 +163,16 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
         id: "amount",
         accessorKey: "amount",
         header: "Amount",
-        cell: ({ getValue }) => moneyFormat(getValue<Money>(), { keepZero: true }),
+        cell: ({ row }) => {
+          const { amount, linkedAmount } = row.original;
+          if (!linkedAmount) return moneyFormat(amount, { keepZero: true });
+          return (
+            <>
+              {moneyFormat(moneySum(amount, linkedAmount), { keepZero: true })}{" "}
+              <s className="text-muted-foreground">{moneyFormat(amount, { keepZero: true })}</s>
+            </>
+          );
+        },
         meta: { className: "w-[30%] md:w-[12.5%]" },
       },
       {
@@ -204,7 +217,14 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
     ];
   }, [budgets, starTransaction, plaid]);
 
-  const data = useMemo(() => transactions?.flatMap((page) => page.transactions) ?? [], [transactions]);
+  /* A linked transaction can appear on multiple pages, both with its parent and as a match of its own */
+  const data = useMemo(() => uniqBy(transactions?.flatMap((page) => page.transactions) ?? [], "id"), [transactions]);
+
+  const handleLink = useCallback(
+    (trx: Transaction, parentId: string | null) => wrapAsync(() => linkTransaction(trx, parentId)),
+    [linkTransaction]
+  );
+
   const table = useReactTable({
     data,
     columns,
@@ -283,6 +303,8 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
           </div>
           <TransactionList
             table={table}
+            budgets={budgets}
+            onLink={handleLink}
             setSidebarTrx={(trx) => {
               setSidebarTrx({
                 ...trx,
