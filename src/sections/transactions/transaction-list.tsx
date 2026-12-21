@@ -32,11 +32,17 @@ type Drag = {
   startY: number;
   active: boolean;
   /** Ghost row positioning: latest pointer position, and the row's offset from the pointer and size at drag start */
+  clientX: number;
   clientY: number;
   grabOffset: number;
   left: number;
   width: number;
+  /** Auto-scroll animation frame */
+  frame: number;
 };
+
+/** Distance from the top or bottom of the viewport within which dragging scrolls the page */
+const SCROLL_EDGE = 80;
 
 /** Places linked transactions directly beneath their parent, when the parent is loaded. */
 const arrange = (rows: Row<Transaction>[]): Row<Transaction>[] => {
@@ -146,9 +152,29 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink }: Trans
     return parent.id;
   };
 
+  const updateParent = (d: Drag) => {
+    const parent = hitTest(d, d.clientX, d.clientY);
+    if (parent === d.parent) return;
+    d.parent = parent;
+    setPreview({ id: d.trx.id, parent });
+  };
+
+  /** Scrolls the page while the pointer is near the top or bottom of the viewport, faster the closer it is */
+  const autoScroll = () => {
+    const d = drag.current;
+    if (!d) return;
+    const speed = Math.max(0, d.clientY - (innerHeight - SCROLL_EDGE)) - Math.max(0, SCROLL_EDGE - d.clientY);
+    if (d.active && speed) {
+      window.scrollBy(0, speed / 4);
+      updateParent(d);
+    }
+    d.frame = requestAnimationFrame(autoScroll);
+  };
+
   const onPointerMove = (evt: PointerEvent) => {
     const d = drag.current;
     if (!d) return;
+    d.clientX = evt.clientX;
     d.clientY = evt.clientY;
     positionGhost();
     if (!d.active) {
@@ -158,10 +184,7 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink }: Trans
       setDragging(d.trx.id);
       setPreview({ id: d.trx.id, parent: d.parent });
     }
-    const parent = hitTest(d, evt.clientX, evt.clientY);
-    if (parent === d.parent) return;
-    d.parent = parent;
-    setPreview({ id: d.trx.id, parent });
+    updateParent(d);
   };
 
   const onPointerUp = () => {
@@ -169,6 +192,7 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink }: Trans
     window.removeEventListener("pointerup", onPointerUp);
     const d = drag.current;
     drag.current = undefined;
+    if (d) cancelAnimationFrame(d.frame);
     if (!d?.active) return;
 
     suppressClick.current = true;
@@ -188,10 +212,12 @@ export const TransactionList = ({ table, budgets, setSidebarTrx, onLink }: Trans
       parent: trx.parent,
       startY: evt.pageY,
       active: false,
+      clientX: evt.clientX,
       clientY: evt.clientY,
       grabOffset: evt.clientY - rect.top,
       left: rect.left,
       width: rect.width,
+      frame: requestAnimationFrame(autoScroll),
     };
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
