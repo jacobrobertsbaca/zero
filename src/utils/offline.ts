@@ -14,8 +14,9 @@ import {
 } from "src/server/actions";
 
 /*
- * Offline support, client side. Reads come from an SWR cache persisted to localStorage; writes made while offline are
- * queued in an outbox (also in localStorage) and replayed in order once the connection returns. Ids are chosen on the
+ * Offline-first, client side. Pages and data load from local caches (the service worker's and an SWR cache persisted
+ * to localStorage) and are refreshed from the server in the background. Writes made while offline are queued in an
+ * outbox (also in localStorage) and replayed in order once the connection returns. Ids are chosen on the
  * device, so replaying a create (e.g. after the page closed mid-request) updates the record instead of duplicating it.
  */
 
@@ -153,32 +154,47 @@ const retryLater = () => {
 };
 
 /**
- * Syncs queued changes, then refreshes data. If this page is from an older build than the server (e.g. it was served
- * from the offline cache before a deploy), its requests can't be trusted to finish, so instead it reloads once no form
- * is open, and the fresh page syncs.
+ * Runs {@link fn} if this page is from the same build as the server. If it's from an older build (e.g. served from the
+ * cache before a deploy), its requests can't be trusted to finish, so it reloads instead, once no form is open (the
+ * service worker will have cached the new build by then). Returns `false` if that couldn't happen yet.
  */
+async function ifCurrentBuild(fn: () => unknown): Promise<boolean> {
+  const build = await serverBuild();
+  if (build === undefined) return false;
+  if (build === process.env.BUILD_ID) {
+    await fn();
+    return true;
+  }
+
+  /* Guard against rapid reload loops, should the cache still have served the old build */
+  if (Date.now() - Number(sessionStorage.getItem("zero:reloaded-at")) < 10_000) return false;
+  await whenNoFormsOpen();
+  sessionStorage.setItem("zero:reloaded-at", String(Date.now()));
+  window.location.reload();
+  return true;
+}
+
+/** Syncs queued changes, then refreshes data from the server. */
 export async function sync() {
   clearTimeout(retry);
   if (isOffline()) return; // Retried by the "online" event
 
-  const build = await serverBuild();
-  if (build === undefined) return retryLater();
-  if (build === process.env.BUILD_ID) {
+  const done = await ifCurrentBuild(async () => {
     await flush();
     onSynced?.();
-    if (outbox.ops.length > 0) retryLater(); // The connection dropped partway through
-    return;
-  }
-
-  /* Guard against reload loops, should the build somehow still differ after reloading */
-  if (sessionStorage.getItem("zero:reloaded-for") === build) return;
-  await whenNoFormsOpen();
-  sessionStorage.setItem("zero:reloaded-for", build);
-  window.location.reload();
+  });
+  if (!done || outbox.ops.length > 0) retryLater(); // Server unreachable, or the connection dropped partway through
 }
+
+/** Pages load from the cache instantly; once loaded, bring them up to date (SWR refreshes its own data on mount). */
+const refreshOnLoad = async () => {
+  if (outbox.ops.length > 0) return sync();
+  if (!isOffline()) await ifCurrentBuild(() => refreshPage?.());
+};
 
 let flushing: Promise<void> | undefined;
 let onSynced: (() => void) | undefined;
+let refreshPage: (() => void) | undefined;
 const syncListeners = new Set<() => void>();
 
 /** Calls {@link fn} after each sync, e.g. to refetch data that a global SWR revalidation skips (`useSWRInfinite`). */
@@ -221,12 +237,9 @@ let cacheMutate: ScopedMutator | undefined;
 /** The mutator for the app's SWR cache, for updating cached data outside of components. */
 export const mutateCache = ((...args: Parameters<ScopedMutator>) => cacheMutate?.(...args)) as ScopedMutator;
 
-/**
- * An SWR cache provider backed by localStorage. Persisted data is only loaded when starting offline or with unsynced
- * changes, so that online sessions always render fresh server data.
- */
+/** An SWR cache provider backed by localStorage, so data shows instantly while SWR revalidates it. */
 const stored = new Map<string, any>(load(CACHE_KEY, []));
-const live = new Map<string, any>(isOffline() || outbox.ops.length > 0 ? stored : []);
+const live = new Map<string, any>(stored);
 
 export function persistentCache(): Cache {
   if (!isBrowser) return new Map();
@@ -281,9 +294,10 @@ export const offlineMiddleware: Middleware = (useSWRNext) => (key, fetcher, conf
  * Lifecycle                                                                                                         *
  * ================================================================================================================= */
 
-/** Registers the service worker and syncs queued changes now and whenever the connection returns. */
+/** Registers the service worker, refreshes the page in the background, and syncs whenever the connection returns. */
 export function startOfflineSync(mutate: ScopedMutator, refresh: () => void) {
   cacheMutate = mutate;
+  refreshPage = refresh;
   onSynced = () => {
     void mutate(() => true);
     syncListeners.forEach((listener) => listener());
@@ -298,7 +312,7 @@ export function startOfflineSync(mutate: ScopedMutator, refresh: () => void) {
       .catch(console.error);
   }
 
-  if (outbox.ops.length > 0) void sync();
+  void refreshOnLoad();
   window.addEventListener("online", sync);
   return () => window.removeEventListener("online", sync);
 }

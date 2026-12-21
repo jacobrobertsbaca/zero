@@ -1,7 +1,7 @@
 /*
- * Offline support. Pages are fetched network-first and fall back to the last cached copy; hashed build assets are
- * cache-first. RSC requests are intentionally left alone: when they fail offline, Next.js falls back to a full page
- * load, which is then served from this cache. Writes are queued client-side (see src/utils/offline.ts).
+ * Offline-first. Pages are served from the cache instantly and updated from the network in the background (the app
+ * then refreshes its data, see src/utils/offline.ts); hashed build assets are cache-first. RSC requests are left
+ * alone: when they fail offline, Next.js falls back to a full page load, which is then served from this cache.
  */
 
 const CACHE = "zero-v1";
@@ -28,10 +28,33 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
 
-  if (request.mode === "navigate") event.respondWith(networkFirst(request, url.pathname));
+  if (request.mode === "navigate") event.respondWith(page(event, url.pathname));
   else if (url.pathname.startsWith("/_next/static/")) event.respondWith(cacheFirst(request));
   else if (!request.headers.has("RSC") && PUBLIC_FILE.test(url.pathname)) event.respondWith(networkFirst(request, request));
 });
+
+/** Serves the cached page instantly while updating it in the background; without a cached copy, uses the network. */
+async function page(event, path) {
+  const cache = await caches.open(CACHE);
+  const update = fetch(event.request).then(async (res) => {
+    if (res.ok && !res.redirected) await cache.put(path, res.clone());
+    return res;
+  });
+
+  const cached = await cache.match(path);
+  if (cached) {
+    event.waitUntil(update.catch(() => {}));
+    return cached;
+  }
+
+  try {
+    return await update;
+  } catch (err) {
+    const other = await sibling(cache, path);
+    if (other) return other;
+    throw err;
+  }
+}
 
 async function networkFirst(request, key) {
   const cache = await caches.open(CACHE);
@@ -40,7 +63,7 @@ async function networkFirst(request, key) {
     if (res.ok && !res.redirected) await cache.put(key, res.clone());
     return res;
   } catch (err) {
-    const cached = (await cache.match(key)) ?? (request.mode === "navigate" ? await sibling(cache, key) : undefined);
+    const cached = await cache.match(key);
     if (cached) return cached;
     throw err;
   }
