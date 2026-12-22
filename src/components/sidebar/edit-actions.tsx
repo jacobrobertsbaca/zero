@@ -48,7 +48,7 @@ export const EditActions = (props: EditActionsProps) => {
   const actions = (
     <div
       className={cn(
-        "flex items-center justify-end gap-2 border-t bg-background py-3 px-5 max-md:[&>button]:flex-1",
+        "flex items-center justify-end gap-2 border-t bg-background py-3 px-5 max-md:grid max-md:auto-cols-fr max-md:grid-flow-col",
         className
       )}
       {...divProps}
@@ -74,13 +74,13 @@ export const EditActions = (props: EditActionsProps) => {
               {deleteProps?.children ?? "Delete"}
             </Button>
           )}
-          <div className="flex max-md:flex-1">
+          <div className="flex">
             <SubmitButton
               variant="outline"
               size={size}
               disabled={!dirty}
               {...submitProps}
-              className={cn(submitMenu && "rounded-r-none max-md:flex-1", submitProps?.className)}
+              className={cn("max-md:flex-1", submitMenu && "rounded-r-none", submitProps?.className)}
             >
               {submitProps?.children ?? "Save"}
             </SubmitButton>
