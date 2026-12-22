@@ -14,6 +14,7 @@ import { DuplicateInstitutionDialog } from "src/sections/settings/accounts/dupli
 import { InactiveInstitutionDialog } from "src/sections/settings/accounts/inactive-institution-dialog";
 import { InstitutionMark } from "src/sections/settings/accounts/institution-mark";
 import { ReviveInstitutionDialog } from "src/sections/settings/accounts/revive-institution-dialog";
+import { TimezoneRow } from "src/sections/settings/accounts/timezone-row";
 import { Button } from "src/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "src/components/ui/card";
 import {
@@ -51,6 +52,7 @@ type RevivePrompt = {
 type Props = {
   connections: PlaidConnections;
   subscription: Subscription;
+  timezone?: string;
 };
 
 const formatSubtype = (account: PlaidAccount) => {
@@ -60,7 +62,7 @@ const formatSubtype = (account: PlaidAccount) => {
 
 type LinkMode = "connect" | "manage";
 
-export function SettingsAccountsClient({ connections, subscription }: Props) {
+export function SettingsAccountsClient({ connections, subscription, timezone }: Props) {
   const router = useRouter();
   const [token, setToken] = useState<string | null>(null);
   const [redirectUri, setRedirectUri] = useState<string | undefined>();
@@ -340,6 +342,7 @@ export function SettingsAccountsClient({ connections, subscription }: Props) {
                   />
                 ))}
               </ul>
+              <TimezoneRow timezone={timezone} />
             </CardContent>
           </motion.div>
         )}

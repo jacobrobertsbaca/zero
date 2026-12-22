@@ -22,12 +22,13 @@ import { tags } from "src/server/tags";
 import { CategoryType } from "src/types/category/types";
 import { defaultCurrency, moneyFactor, moneyZero } from "src/types/money/methods";
 import { ExchangePlaidPublicTokenSchema } from "src/types/plaid/schema";
-import type {
-  PlaidAccount,
-  PlaidConnection,
-  PlaidConnections,
-  PlaidItemStatus,
-  PlaidSyncItem,
+import {
+  defaultTimeZone,
+  type PlaidAccount,
+  type PlaidConnection,
+  type PlaidConnections,
+  type PlaidItemStatus,
+  type PlaidSyncItem,
 } from "src/types/plaid/types";
 import { SyncStatus, type SyncDetails, type Transaction } from "src/types/transaction/types";
 import { asDate, asDateString } from "src/types/utils/methods";
@@ -673,6 +674,8 @@ const getPlaidSyncItem = async (itemId: string): Promise<PlaidSyncItem | null> =
   if (error) throw new HttpError(error.code, error.message);
   if (!data?.access_token) return null;
 
+  const { data: owner } = await supabase.auth.admin.getUserById(data.owner);
+
   return {
     id: data.id,
     owner: data.owner,
@@ -680,7 +683,22 @@ const getPlaidSyncItem = async (itemId: string): Promise<PlaidSyncItem | null> =
     institutionName: data.institution_name,
     transactionsCursor: data.transactions_cursor,
     accounts: data.plaid_accounts.map((account) => ({ id: account.id, accountId: account.account_id })),
+    timeZone: owner.user?.user_metadata?.timezone ?? defaultTimeZone,
   };
+};
+
+/**
+ * The date {@link txn} happened in {@link timeZone}. Plaid's dates aren't timezone aware, so when Plaid gives a time
+ * we compute the date from it instead.
+ */
+const plaidDate = (txn: PlaidTransaction, timeZone: string): string => {
+  const datetime = txn.authorized_datetime ?? txn.datetime;
+  if (datetime) {
+    try {
+      return new Date(datetime).toLocaleDateString("en-CA", { timeZone }).replaceAll("-", "");
+    } catch {} // Invalid timezone
+  }
+  return (txn.authorized_date || txn.date).replaceAll("-", "");
 };
 
 /** Manually entered transactions match Plaid transactions dated within this many days of each other, inclusive. */
@@ -705,7 +723,7 @@ const matchManualTransactions = async (
   });
   if (txns.length === 0) return;
 
-  const dateOf = (txn: PlaidTransaction) => (txn.authorized_date || txn.date).replaceAll("-", "");
+  const dateOf = (txn: PlaidTransaction) => plaidDate(txn, item.timeZone);
   const dates = txns.map(({ txn }) => dateOf(txn)).sort();
   const { transactions } = await searchTransactions(
     item.owner,
@@ -802,7 +820,7 @@ export const syncTransactions = async (itemId: string): Promise<void> => {
         id: existing?.id ?? crypto.randomUUID(),
         budget: existing?.budget ?? null,
         category: existing?.category ?? null,
-        date: existing?.date ?? (txn.authorized_date || txn.date).replaceAll("-", ""),
+        date: existing?.date ?? plaidDate(txn, item.timeZone),
         amount,
         name: existing?.name ?? details.name,
         lastModified: existing?.lastModified ?? "",

@@ -30,6 +30,9 @@ export type PlaidSyncAccount = Immutable<{
   accountId: string;
 }>;
 
+/** The timezone synced transactions are dated in when the user hasn't chosen one. */
+export const defaultTimeZone = "America/Los_Angeles";
+
 export type PlaidSyncItem = Immutable<{
   id: string;
   owner: string;
@@ -37,6 +40,8 @@ export type PlaidSyncItem = Immutable<{
   institutionName: string;
   transactionsCursor: string | null;
   accounts: PlaidSyncAccount[];
+  /** The owner's IANA timezone, used to date transactions. */
+  timeZone: string;
 }>;
 
 export type PlaidConnections = Immutable<{

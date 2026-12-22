@@ -5,6 +5,7 @@ import { isPlaidConfigured } from "src/server/plaid";
 import { Button } from "src/components/ui/button";
 import { Card, CardHeader, CardTitle } from "src/components/ui/card";
 import { SettingsAccountsClient } from "src/sections/settings/accounts/client";
+import { createUserClient } from "src/utils/supabase/server";
 
 export function SettingsAccounts() {
   if (!isPlaidConfigured()) return null;
@@ -29,7 +30,18 @@ export function SettingsAccounts() {
 }
 
 async function SettingsAccountsData() {
-  const [connections, subscription] = await Promise.all([getPlaidConnections(), getSubscription()]);
+  const client = await createUserClient();
+  const [connections, subscription, { data }] = await Promise.all([
+    getPlaidConnections(),
+    getSubscription(),
+    client.auth.getUser(),
+  ]);
 
-  return <SettingsAccountsClient connections={connections} subscription={subscription} />;
+  return (
+    <SettingsAccountsClient
+      connections={connections}
+      subscription={subscription}
+      timezone={data.user?.user_metadata?.timezone}
+    />
+  );
 }
