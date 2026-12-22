@@ -21,6 +21,7 @@ export type PlaidConnection = Immutable<{
   institutionLogo: string | null;
   accounts: PlaidAccount[];
   createdAt: string;
+  syncedAt: string;
   status: PlaidItemStatus;
 }>;
 

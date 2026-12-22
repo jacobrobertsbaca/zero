@@ -81,7 +81,7 @@ const fetchInstitution = async (institutionId: string) => {
 };
 
 const CONNECTION_SELECT =
-  "id, item_id, institution_id, institution_name, institution_logo, created_at, access_token, status" as const;
+  "id, item_id, institution_id, institution_name, institution_logo, created_at, updated_at, access_token, status" as const;
 
 const mapConnection = (
   item: {
@@ -91,6 +91,7 @@ const mapConnection = (
     institution_name: string;
     institution_logo: string | null;
     created_at: string;
+    updated_at: string;
     status: string;
   },
   accounts: PlaidAccount[]
@@ -101,6 +102,8 @@ const mapConnection = (
   institutionName: item.institution_name,
   institutionLogo: item.institution_logo,
   createdAt: item.created_at,
+  /* Every write to an active item's updated_at comes with a transaction sync */
+  syncedAt: item.updated_at,
   status: item.status as PlaidItemStatus,
   accounts,
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDistanceToNow } from "date-fns";
 import { motion } from "framer-motion";
 import { Info, MoreHorizontal, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -426,8 +427,12 @@ function ConnectionGroup({
               Disabled
               <Info className="size-3" />
             </button>
+          ) : needsAttention ? (
+            <p className="mt-1 text-[11px] leading-none text-destructive">Authentication required</p>
           ) : (
-            needsAttention && <p className="mt-1 text-[11px] leading-none text-destructive">Authentication required</p>
+            <p className="mt-1 text-[11px] leading-none text-muted-foreground" suppressHydrationWarning>
+              Synced {formatDistanceToNow(new Date(connection.syncedAt), { addSuffix: true })}
+            </p>
           )}
         </div>
         <DropdownMenu>
