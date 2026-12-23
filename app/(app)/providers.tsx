@@ -18,7 +18,7 @@ function OfflineSync() {
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
-      <TooltipProvider delayDuration={200}>
+      <TooltipProvider>
         <SWRConfig
           value={{
             onError(err) {

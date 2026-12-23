@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { emptyFilters, encodeFilterModel } from "./transaction-filter";
 import { dateMax, dateMin } from "src/types/utils/methods";
 import { Button } from "src/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "src/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "src/components/ui/tooltip";
 
 export type TransactionsLinkProps = {
   category?: Category;
@@ -27,18 +27,16 @@ export const TransactionsLink = ({ category, period }: TransactionsLinkProps) =>
   }, [category, period]);
 
   return (
-    <TooltipProvider delayDuration={200}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-6" asChild>
-            <a href={path} target="_blank" rel="noreferrer">
-              <CreditCard className="size-3.5" />
-              <span className="sr-only">View transactions</span>
-            </a>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="left">View transactions</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-6" asChild>
+          <a href={path} target="_blank" rel="noreferrer">
+            <CreditCard className="size-3.5" />
+            <span className="sr-only">View transactions</span>
+          </a>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="left">View transactions</TooltipContent>
+    </Tooltip>
   );
 };

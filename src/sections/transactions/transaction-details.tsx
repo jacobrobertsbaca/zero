@@ -4,8 +4,7 @@ import dynamic from "next/dynamic";
 import { format } from "date-fns";
 import { useEffect, useRef, useState } from "react";
 import { Card } from "src/components/ui/card";
-import { Tooltip, TooltipArrow, TooltipContent, TooltipProvider, TooltipTrigger } from "src/components/ui/tooltip";
-import { useIsMobile } from "src/hooks/use-mobile";
+import { Tooltip, TooltipArrow, TooltipContent, TooltipTrigger } from "src/components/ui/tooltip";
 import { usePlaidConnections } from "src/hooks/use-api";
 import { moneyFormat } from "src/types/money/methods";
 import type { PlaidConnection } from "src/types/plaid/types";
@@ -26,7 +25,7 @@ type TransactionSyncDetailsProps = {
 
 type SyncDetailRowProps = {
   label: string;
-  /** Explains the label in a tooltip, shown on hover over its dotted underline (not on mobile, without hover) */
+  /** Explains the label in a tooltip, shown on hover over its dotted underline, or on tap without hover */
   hint?: string;
   children: React.ReactNode;
 };
@@ -34,7 +33,6 @@ type SyncDetailRowProps = {
 const MARK_CLASS = "block size-4 shrink-0 rounded object-cover border";
 
 const SyncDetailRow = ({ label, hint, children }: SyncDetailRowProps) => {
-  const mobile = useIsMobile();
   const ref = useRef<HTMLDivElement>(null);
   const [fade, setFade] = useState({ left: false, right: false });
 
@@ -62,20 +60,18 @@ const SyncDetailRow = ({ label, hint, children }: SyncDetailRowProps) => {
 
   return (
     <div className="flex h-8 items-center gap-12 px-2">
-      {hint && !mobile ? (
-        <TooltipProvider delayDuration={200}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="shrink-0 cursor-help leading-none text-muted-foreground underline decoration-muted-foreground/40 decoration-dotted underline-offset-2">
-                {label}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="left" className="overflow-visible">
-              {hint}
-              <TooltipArrow />
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+      {hint ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="shrink-0 cursor-help leading-none text-muted-foreground underline decoration-muted-foreground/40 decoration-dotted underline-offset-2">
+              {label}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="left" className="overflow-visible">
+            {hint}
+            <TooltipArrow />
+          </TooltipContent>
+        </Tooltip>
       ) : (
         <span className="shrink-0 leading-none text-muted-foreground">{label}</span>
       )}
