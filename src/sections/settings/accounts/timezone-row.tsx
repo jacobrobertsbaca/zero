@@ -38,7 +38,7 @@ export function TimezoneRow({ timezone: initial }: { timezone?: string }) {
         Timezone
         <InfoTooltip
           className="[&>svg]:size-3"
-          title="Used to date synced transactions correctly"
+          title="Used to date transactions correctly"
         />
       </span>
       <Popover

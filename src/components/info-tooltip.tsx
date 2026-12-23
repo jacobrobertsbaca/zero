@@ -1,5 +1,5 @@
 import { Info } from "lucide-react";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "src/components/ui/tooltip";
+import { Tooltip, TooltipArrow, TooltipContent, TooltipProvider, TooltipTrigger } from "src/components/ui/tooltip";
 
 type InfoTooltipProps = {
   title: React.ReactNode;
@@ -21,8 +21,9 @@ export const InfoTooltip = ({ title, className }: InfoTooltipProps) => (
           <span className="sr-only">Info</span>
         </button>
       </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-xs">
+      <TooltipContent side="top" className="max-w-xs overflow-visible">
         {title}
+        <TooltipArrow />
       </TooltipContent>
     </Tooltip>
   </TooltipProvider>

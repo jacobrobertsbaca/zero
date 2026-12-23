@@ -25,6 +25,7 @@ import {
 } from "src/components/ui/dropdown-menu";
 import { Separator } from "src/components/ui/separator";
 import { Spinner } from "src/components/ui/spinner";
+import { Tooltip, TooltipArrow, TooltipContent, TooltipProvider, TooltipTrigger } from "src/components/ui/tooltip";
 import {
   createPlaidLinkToken,
   createPlaidUpdateLinkToken,
@@ -433,8 +434,31 @@ function ConnectionGroup({
           ) : needsAttention ? (
             <p className="mt-1 text-[11px] leading-none text-destructive">Authentication required</p>
           ) : (
-            <p className="mt-1 text-[11px] leading-none text-muted-foreground" suppressHydrationWarning>
-              Synced {formatDistanceToNow(new Date(connection.syncedAt), { addSuffix: true })}
+            <p className="mt-1 text-[11px] leading-none text-muted-foreground">
+              Synced{" "}
+              <TooltipProvider delayDuration={200}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      className="cursor-help underline decoration-muted-foreground/40 decoration-dotted underline-offset-2"
+                      suppressHydrationWarning
+                    >
+                      {formatDistanceToNow(new Date(connection.syncedAt), { addSuffix: true })}
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="overflow-visible">
+                    {new Date(connection.syncedAt).toLocaleString("en-US", {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                      timeZoneName: "short",
+                    })}
+                    <TooltipArrow />
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
             </p>
           )}
         </div>

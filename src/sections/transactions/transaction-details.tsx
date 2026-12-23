@@ -4,8 +4,7 @@ import dynamic from "next/dynamic";
 import { format } from "date-fns";
 import { useEffect, useRef, useState } from "react";
 import { Card } from "src/components/ui/card";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "src/components/ui/tooltip";
-import { Arrow as TooltipArrow } from "@radix-ui/react-tooltip";
+import { Tooltip, TooltipArrow, TooltipContent, TooltipProvider, TooltipTrigger } from "src/components/ui/tooltip";
 import { useIsMobile } from "src/hooks/use-mobile";
 import { usePlaidConnections } from "src/hooks/use-api";
 import { moneyFormat } from "src/types/money/methods";
@@ -73,7 +72,7 @@ const SyncDetailRow = ({ label, hint, children }: SyncDetailRowProps) => {
             </TooltipTrigger>
             <TooltipContent side="left" className="overflow-visible">
               {hint}
-              <TooltipArrow className="fill-primary" />
+              <TooltipArrow />
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
