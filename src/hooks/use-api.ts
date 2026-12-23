@@ -1,7 +1,7 @@
 import { castDraft, produce, Draft } from "immer";
 import useSWR, { useSWRConfig } from "swr";
 import { useCallback, useEffect, useMemo } from "react";
-import { listBudgets, getPlaidConnections, searchTransactions } from "src/server/actions";
+import type { Reads } from "app/api/read/route";
 import type { Budget } from "src/types/budget/types";
 import type { Category } from "src/types/category/types";
 import type { PlaidConnections } from "src/types/plaid/types";
@@ -21,12 +21,26 @@ export const BudgetsKey = "budgets";
 export const TransactionsSearchKey = "transactions/search";
 export const PlaidConnectionsKey = "plaid/connections";
 
+/**
+ * Fetches data from the server. Unlike server actions, which run one at a time, reads run in parallel, and ahead of
+ * link prefetches (high priority).
+ */
+async function read<N extends keyof Reads>(
+  name: N,
+  ...args: Parameters<Reads[N]>
+): Promise<Awaited<ReturnType<Reads[N]>>> {
+  const body = JSON.stringify({ name, args });
+  const res = await fetch("/api/read", { method: "POST", body, priority: "high" });
+  if (!res.ok) throw new Error(`Couldn't load data (${res.status})`);
+  return res.json();
+}
+
 /* ================================================================================================================= *
  * Budgets                                                                                                           *
  * ================================================================================================================= */
 
 export const useBudgets = () => {
-  const { data, error, isLoading } = useSWR<readonly Budget[]>(BudgetsKey, () => listBudgets());
+  const { data, error, isLoading } = useSWR<readonly Budget[]>(BudgetsKey, () => read("listBudgets"));
   return {
     budgets: data,
     error,
@@ -136,7 +150,7 @@ export const deleteTransaction = (transaction: Transaction) =>
  * ================================================================================================================= */
 
 export const usePlaidConnections = () => {
-  const { data, error, isLoading } = useSWR<PlaidConnections>(PlaidConnectionsKey, () => getPlaidConnections());
+  const { data, error, isLoading } = useSWR<PlaidConnections>(PlaidConnectionsKey, () => read("getPlaidConnections"));
   return {
     plaid: data,
     error,
@@ -206,7 +220,7 @@ export const useTransactionsSearch = (query: TransactionQuery, fallbackData?: Tr
   const { data, isValidating, isLoading, setSize, mutate, error } = useSWRInfinite(
     (_, previousPage?: TransactionPage) => [TransactionsSearchKey, previousPage?.cursor, query],
     ([_, cursor, model]: [string, TransactionPage["cursor"], TransactionQuery]) =>
-      searchTransactions(model, cursor ?? undefined),
+      read("searchTransactions", model, cursor ?? undefined),
     { keepPreviousData: true, fallbackData }
   );
 
