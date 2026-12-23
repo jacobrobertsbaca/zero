@@ -326,8 +326,18 @@ export function TransactionsPage({ initialTransactions }: { initialTransactions?
             <Collapsible open={typeof count === "number"}>
               {typeof count === "number" && <p className="text-xs text-muted-foreground">Found {count} transactions</p>}
             </Collapsible>
-            <TransactionFilterChips filter={filter} setFilter={setFilter} budgets={budgets}>
-              <TransactionFilterButton filter={filter} setFilter={setFilter} budgets={budgets} />
+            <TransactionFilterChips
+              filter={filter}
+              setFilter={setFilter}
+              budgets={budgets}
+              connections={plaid?.connections}
+            >
+              <TransactionFilterButton
+                filter={filter}
+                setFilter={setFilter}
+                budgets={budgets}
+                connections={plaid?.connections}
+              />
             </TransactionFilterChips>
           </div>
           {/* Animates its height in and out, so it doesn't shift the list; the gap above it is part of the animation */}

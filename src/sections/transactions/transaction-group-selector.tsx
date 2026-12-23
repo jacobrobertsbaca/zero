@@ -192,7 +192,8 @@ export const TransactionGroupSelector = ({
           <button
             type="button"
             className={cn(
-              "flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-sm"
+              "flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-md border border-input bg-transparent py-1.5 pr-3 text-sm shadow-sm",
+              renderedBudgets.length > 0 ? "pl-1.5" : "pl-3"
             )}
           >
             {renderedBudgets.length > 0 ? renderedBudgets : <span className="text-muted-foreground">Any category</span>}

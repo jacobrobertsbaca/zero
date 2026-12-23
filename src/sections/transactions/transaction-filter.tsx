@@ -14,6 +14,8 @@ import { EditActions, EditState } from "src/components/sidebar/edit-actions";
 import { isEqual } from "lodash";
 import { DateField } from "src/components/form/date-field";
 import { TransactionGroupSelector } from "./transaction-group-selector";
+import { InstitutionLogo, TransactionAccountSelector } from "./transaction-account-selector";
+import { PlaidConnection } from "src/types/plaid/types";
 import { Badge, badgeVariants } from "src/components/ui/badge";
 import { cn } from "src/utils";
 import { emptyFilters, type TransactionFilterModel } from "./transaction-filter-model";
@@ -35,6 +37,7 @@ export type TransactionFilterButtonProps = {
   filter: TransactionFilterModel;
   setFilter: (filter: TransactionFilterModel) => void;
   budgets?: readonly Budget[];
+  connections?: readonly PlaidConnection[];
 };
 
 export const TransactionFilterButton = ({ budgets, ...rest }: TransactionFilterButtonProps) => {
@@ -66,6 +69,7 @@ const FilterSchema = z.object({
   dateMax: DateStringSchema.nullable(),
   category: IdSchema.array(),
   budget: IdSchema.array(),
+  account: IdSchema.array(),
 });
 
 export type TransactionFilterSidebarProps = Omit<TransactionFilterButtonProps, "budgets"> & {
@@ -74,7 +78,14 @@ export type TransactionFilterSidebarProps = Omit<TransactionFilterButtonProps, "
   onClose: () => void;
 };
 
-const TransactionFilterSidebar = ({ budgets, open, onClose, filter, setFilter }: TransactionFilterSidebarProps) => {
+const TransactionFilterSidebar = ({
+  budgets,
+  connections,
+  open,
+  onClose,
+  filter,
+  setFilter,
+}: TransactionFilterSidebarProps) => {
   return (
     <Sidebar
       open={open}
@@ -110,6 +121,14 @@ const TransactionFilterSidebar = ({ budgets, open, onClose, filter, setFilter }:
               form.setFieldValue("budget", budgets);
             }}
           />
+          {connections && connections.length > 0 && (
+            <TransactionAccountSelector
+              connections={connections}
+              label="Account"
+              accounts={form.values.account}
+              onChange={(accounts) => form.setFieldValue("account", accounts)}
+            />
+          )}
           <EditActions
             state={EditState.Edit}
             dirty={!isEqual(form.values, filter)}
@@ -135,13 +154,15 @@ const TransactionFilterSidebar = ({ budgets, open, onClose, filter, setFilter }:
 type TransactionFilterChip = {
   id?: string;
   label: string;
+  icon?: React.ReactNode;
   onDelete?: (model: TransactionFilterModel) => TransactionFilterModel;
 };
 
 const getFilterChips = (
   maxChips: number,
   filter: TransactionFilterModel,
-  budgets?: readonly Budget[]
+  budgets?: readonly Budget[],
+  connections?: readonly PlaidConnection[]
 ): TransactionFilterChip[] => {
   let chips: TransactionFilterChip[] = [];
 
@@ -199,6 +220,18 @@ const getFilterChips = (
     });
   }
 
+  for (const id of filter.account) {
+    const connection = connections?.find((c) => c.accounts.some((a) => a.id === id));
+    const account = connection?.accounts.find((a) => a.id === id);
+    if (!connection || !account) continue;
+    chips.push({
+      id,
+      label: account.name,
+      icon: <InstitutionLogo logo={connection.institutionLogo} className="size-3" />,
+      onDelete: (model) => ({ ...model, account: model.account.filter((a) => a !== id) }),
+    });
+  }
+
   if (chips.length > maxChips) {
     const length = chips.length;
     chips = chips.slice(0, maxChips);
@@ -212,15 +245,23 @@ export type TransactionFilterChipsProps = {
   filter: TransactionFilterModel;
   setFilter: (filter: TransactionFilterModel) => void;
   budgets?: readonly Budget[];
+  connections?: readonly PlaidConnection[];
   children?: React.ReactNode;
 };
 
-export const TransactionFilterChips = ({ filter, setFilter, budgets, children }: TransactionFilterChipsProps) => {
-  const chips = useMemo(() => getFilterChips(4, filter, budgets), [filter, budgets]);
+export const TransactionFilterChips = ({
+  filter,
+  setFilter,
+  budgets,
+  connections,
+  children,
+}: TransactionFilterChipsProps) => {
+  const chips = useMemo(() => getFilterChips(4, filter, budgets, connections), [filter, budgets, connections]);
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {chips.map((chip) => (
         <Badge key={chip.id ?? chip.label} variant="outline" className="gap-1 font-normal">
+          {chip.icon}
           {chip.label}
           {chip.onDelete && (
             <button type="button" onClick={() => chip.onDelete && setFilter(chip.onDelete(filter))}>

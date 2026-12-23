@@ -16,6 +16,9 @@ export type TransactionFilterModel = {
 
   /** An array of category IDs to filter by. This is disjunctive, and disjunctive with budget. */
   category: string[] /* category in URL */;
+
+  /** An array of synced account IDs to filter by. Disjunctive. */
+  account: string[] /* account in URL */;
 };
 
 /** Minimal search-params interface used by encode/decode (works on server and client). */
@@ -31,6 +34,7 @@ export const emptyFilters = (): TransactionFilterModel => ({
   amountMax: null,
   budget: [],
   category: [],
+  account: [],
 });
 
 export const filterModelToFilters = (model: TransactionFilterModel): TransactionFilter | undefined => {
@@ -48,6 +52,13 @@ export const filterModelToFilters = (model: TransactionFilterModel): Transaction
     filters.push({ type: "or", filters: subFilters });
   }
 
+  if (model.account.length > 0) {
+    filters.push({
+      type: "or",
+      filters: model.account.map((id) => ({ type: "column", column: "account", filter: "eq", value: id })),
+    });
+  }
+
   if (filters.length === 0) return undefined;
   return { type: "and", filters };
 };
@@ -62,6 +73,7 @@ export const encodeFilterModel = (filter: TransactionFilterModel, params: URLSea
   if (filter.amountMax) params.set("max", moneyFormat(filter.amountMax, format));
   filter.budget.forEach((id) => params.append("budget", id));
   filter.category.forEach((id) => params.append("category", id));
+  filter.account.forEach((id) => params.append("account", id));
 };
 
 const parseParam = <T,>(param: string | null, parser: (value: string) => T): T | null => {
@@ -93,6 +105,7 @@ export const decodeFilterModel = (
 
   let budget = params.getAll("budget");
   let category = params.getAll("category");
+  const account = params.getAll("account");
 
   /* If budgets are available, strip out any non-existent IDs. */
   if (budgets) {
@@ -102,5 +115,5 @@ export const decodeFilterModel = (
     category = category.filter((id) => allCategories.has(id));
   }
 
-  return { dateMin, dateMax, amountMin, amountMax, budget, category };
+  return { dateMin, dateMax, amountMin, amountMax, budget, category, account };
 };

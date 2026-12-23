@@ -610,6 +610,7 @@ const getTrxDbColumn = (column: TransactionSearchColumn): string => {
   if (column === "categoryName") return "category_name";
   if (column === "budgetName") return "budget_name";
   if (column === "syncStatus") return "sync_status";
+  if (column === "account") return "sync_details->>account_id";
   return column;
 };
 

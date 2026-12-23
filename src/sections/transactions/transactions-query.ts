@@ -7,7 +7,7 @@ import {
   type TransactionFilterModel,
 } from "src/sections/transactions/transaction-filter-model";
 import type { Budget } from "src/types/budget/types";
-import { TransactionSearchColumnSchema } from "src/types/transaction/schema";
+import { TransactionSortSchema } from "src/types/transaction/schema";
 import type { TransactionQuery } from "src/types/transaction/types";
 
 export type TransactionsUrlQuery = {
@@ -59,7 +59,7 @@ export const decodeTransactionsQuery = (
     .map((column) => {
       const desc = column.startsWith("-");
       if (desc) column = column.slice(1);
-      const result = TransactionSearchColumnSchema.safeParse(column);
+      const result = TransactionSortSchema.shape.column.safeParse(column);
       if (!result.success) return undefined;
       return { id: column, desc };
     })

@@ -73,6 +73,7 @@ const textColumns = z.enum([
   "categoryName",
   "budgetName",
   "syncStatus",
+  "account",
 ]);
 const boolColumns = z.enum(["starred"]);
 const numberColumns = z.enum(["amount"]);
@@ -105,7 +106,7 @@ export const TransactionFilterSchema: z.ZodType<TransactionFilter> = z.union([
 ]);
 
 export const TransactionSortSchema = z.object({
-  column: TransactionSearchColumnSchema.exclude(["id"]),
+  column: TransactionSearchColumnSchema.exclude(["id", "account"]),
   ascending: z.boolean(),
 });
 
