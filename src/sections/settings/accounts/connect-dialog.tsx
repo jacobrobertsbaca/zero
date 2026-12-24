@@ -34,13 +34,13 @@ const info: { icon: LucideIcon; text: string; details: string }[] = [
     icon: Lock,
     text: "We use Plaid to connect to your account, with bank-level encryption to keep your data safe.",
     details:
-      "Plaid connects to thousands of banks and card issuers. Your bank login goes directly to Plaid and is never shared with or stored by us. Please note that it may take up to several days for transactions to appear.",
+      "Plaid connects to thousands of banks and card issuers. Your bank login goes directly to Plaid and is never shared with or stored by us. Please note that it may take several days for transactions to appear.",
   },
   {
     icon: ArrowLeftRight,
     text: "Keep entering transactions by hand, or let them sync on their own.",
     details:
-      "If you prefer to enter transactions manually, synced transactions are automatically matched with existing ones, and missing or incorrect entries are flagged. If you'd prefer to avoid manual entry, you can periodically review and confirm synced transactions as they come in.",
+      "If you prefer to enter transactions manually, synced transactions are automatically matched with existing ones, and missing or incorrect entries are flagged. If you'd rather skip manual entry, you can review and confirm synced transactions whenever its convenient for you.",
   },
 ];
 
